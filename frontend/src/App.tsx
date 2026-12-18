@@ -1,0 +1,654 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LogOut, Menu, Wifi, WifiOff } from 'lucide-react';
+import { CodexWSClient, getAuthStatus, logout, UnauthorizedError, type Envelope, type RPCError } from './api/client';
+import { ApprovalModal } from './components/ApprovalModal';
+import { ChatView } from './components/ChatView';
+import { Composer } from './components/Composer';
+import { LoginScreen } from './components/LoginScreen';
+import { Sidebar } from './components/Sidebar';
+import type {
+  ModelInfo,
+  PendingServerRequest,
+  ServerStatus,
+  ThreadItem,
+  ThreadSummary,
+  TurnRecord,
+  UploadedAttachment,
+  UserInputPart,
+} from './types';
+import { folderLabel } from './utils/markdown';
+
+function upsertTurnItem(turns: TurnRecord[], turnId: string, item: ThreadItem): TurnRecord[] {
+  return turns.map((t) => {
+    if (t.id !== turnId) return t;
+    const idx = t.items.findIndex((i) => i.id === item.id);
+    const nextItems = [...t.items];
+    if (idx >= 0) {
+      nextItems[idx] = { ...nextItems[idx], ...item };
+    } else {
+      nextItems.push(item);
+    }
+    return { ...t, items: nextItems };
+  });
+}
+
+function appendItemDelta(
+  turns: TurnRecord[],
+  turnId: string,
+  itemId: string,
+  field: 'text' | 'aggregatedOutput',
+  delta: string,
+  fallbackType: string,
+): TurnRecord[] {
+  return turns.map((t) => {
+    if (t.id !== turnId) return t;
+    const idx = t.items.findIndex((i) => i.id === itemId);
+    const nextItems = [...t.items];
+    if (idx >= 0) {
+      const prev = nextItems[idx];
+      nextItems[idx] = { ...prev, [field]: `${prev[field] || ''}${delta}` };
+    } else {
+      nextItems.push({ id: itemId, type: fallbackType, [field]: delta });
+    }
+    return { ...t, items: nextItems };
+  });
+}
+
+export function App() {
+  const [authState, setAuthState] = useState<'loading' | 'login' | 'ready'>('loading');
+  const [authEnabled, setAuthEnabled] = useState(false);
+  const [status, setStatus] = useState<ServerStatus>({
+    connected: false,
+    upstreamUrl: '',
+    clientCount: 0,
+    pendingApprovals: 0,
+  });
+
+  const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [archivedThreads, setArchivedThreads] = useState<ThreadSummary[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [turnsByThread, setTurnsByThread] = useState<Record<string, TurnRecord[]>>({});
+  const [livePlanByThread, setLivePlanByThread] = useState<Record<string, string>>({});
+  const [pendingRequests, setPendingRequests] = useState<PendingServerRequest[]>([]);
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [selectedModel, setSelectedModel] = useState('');
+  const [effort, setEffort] = useState('high');
+  const [mode, setMode] = useState<'default' | 'plan'>('default');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [loadingList, setLoadingList] = useState(false);
+  const [wsOpen, setWsOpen] = useState(false);
+  const [threadsCursor, setThreadsCursor] = useState<string | null>(null);
+  const [archivedCursor, setArchivedCursor] = useState<string | null>(null);
+
+  const clientRef = useRef<CodexWSClient | null>(null);
+  const activeThreadRef = useRef<string | null>(null);
+  activeThreadRef.current = activeThreadId;
+  const authEnabledRef = useRef(authEnabled);
+  authEnabledRef.current = authEnabled;
+  const authStateRef = useRef(authState);
+  authStateRef.current = authState;
+  const lastStatusEpochRef = useRef(0);
+  const wasUpstreamConnectedRef = useRef(false);
+
+  const refreshAuth = useCallback(async () => {
+    try {
+      const res = await getAuthStatus();
+      setAuthEnabled(res.authEnabled);
+      setAuthState(!res.authEnabled || res.authenticated ? 'ready' : 'login');
+    } catch (err) {
+      if (err instanceof UnauthorizedError) {
+        setAuthState('login');
+      } else if (authStateRef.current === 'loading') {
+        setAuthState('login');
+      }
+      // Keep current ready state on transient network failure while reconnecting.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAuth();
+  }, [refreshAuth]);
+
+  const loadThreadsAndModels = useCallback(async (client: CodexWSClient) => {
+    setLoadingList(true);
+    try {
+      const [activeRes, archRes, modelsRes] = await Promise.all([
+        client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
+          archived: false,
+          limit: 100,
+        }),
+        client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
+          archived: true,
+          limit: 50,
+        }),
+        client.rpc<{ data: ModelInfo[] }>('model/list', { limit: 50 }).catch(() => ({ data: [] })),
+      ]);
+      const activeList = activeRes?.data || [];
+      setThreads(activeList);
+      setThreadsCursor(activeRes?.nextCursor || null);
+      setArchivedThreads(archRes?.data || []);
+      setArchivedCursor(archRes?.nextCursor || null);
+
+      const mList = modelsRes?.data || [];
+      setModels(mList);
+      if (mList.length > 0) {
+        setSelectedModel((prev) => {
+          if (prev) return prev;
+          const def = mList.find((m) => m.isDefault) || mList[0];
+          if (def.defaultReasoningEffort) setEffort(def.defaultReasoningEffort);
+          return def.model;
+        });
+      }
+    } catch {
+      // Upstream may still be connecting; status event triggers reload.
+    } finally {
+      setLoadingList(false);
+    }
+  }, []);
+
+  const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string) => {
+    try {
+      const res = await client.rpc<{ thread: ThreadSummary }>('thread/read', {
+        threadId,
+        includeTurns: true,
+      });
+      if (res?.thread) {
+        const loadedTurns = res.thread.turns || [];
+        setTurnsByThread((prev) => ({ ...prev, [threadId]: loadedTurns }));
+        setThreads((prev) => prev.map((t) => (t.id === threadId ? { ...t, ...res.thread } : t)));
+      }
+    } catch {
+      // Ignore transient read errors.
+    }
+  }, []);
+
+  const handleEnvelope = useCallback(
+    (env: Envelope) => {
+      if (env.kind === 'status' && env.status) {
+        setStatus(env.status);
+        const epoch = env.status.epoch || 0;
+        const newlyConnected =
+          env.status.connected && (!wasUpstreamConnectedRef.current || (epoch > 0 && epoch !== lastStatusEpochRef.current));
+        wasUpstreamConnectedRef.current = env.status.connected;
+        if (!env.status.connected) {
+          return;
+        }
+        if (newlyConnected && clientRef.current) {
+          if (epoch > 0) {
+            lastStatusEpochRef.current = epoch;
+          }
+          void loadThreadsAndModels(clientRef.current);
+          if (activeThreadRef.current) {
+            void loadThreadHistory(clientRef.current, activeThreadRef.current);
+          }
+        }
+        return;
+      }
+
+      if (env.kind === 'pending_requests' && Array.isArray(env.items)) {
+        setPendingRequests(
+          env.items.map((item) => ({
+            ...item,
+            key: `${item.epoch ?? 0}:${JSON.stringify(item.id)}`,
+          })),
+        );
+        return;
+      }
+
+      if (env.kind === 'server_request' && env.method) {
+        const reqEpoch = env.epoch || 0;
+        const item: PendingServerRequest = {
+          key: `${reqEpoch}:${JSON.stringify(env.id)}`,
+          epoch: reqEpoch,
+          id: env.id,
+          method: env.method,
+          params: env.params || {},
+        };
+        setPendingRequests((prev) => [...prev.filter((x) => x.key !== item.key), item]);
+        return;
+      }
+
+      if (env.kind !== 'notification' || !env.method) return;
+      const p = (env.params || {}) as Record<string, any>;
+      const m = env.method;
+
+      if (m === 'serverRequest/resolved') {
+        const idStr = JSON.stringify(p.requestId);
+        setPendingRequests((prev) => prev.filter((x) => JSON.stringify(x.id) !== idStr));
+        return;
+      }
+
+      if (m === 'thread/started' && p.thread) {
+        const th = p.thread as ThreadSummary;
+        setThreads((prev) => [th, ...prev.filter((x) => x.id !== th.id)]);
+        return;
+      }
+
+      if (m === 'thread/status/changed' && p.threadId && p.status) {
+        setThreads((prev) => prev.map((t) => (t.id === p.threadId ? { ...t, status: p.status } : t)));
+        return;
+      }
+
+      if (m === 'thread/name/updated' && p.threadId) {
+        setThreads((prev) =>
+          prev.map((t) => (t.id === p.threadId ? { ...t, name: p.threadName ?? t.name } : t)),
+        );
+        return;
+      }
+
+      if (m === 'thread/archived' && p.threadId) {
+        setThreads((prev) => prev.filter((t) => t.id !== p.threadId));
+        return;
+      }
+
+      if (m === 'turn/started' && p.threadId && p.turn) {
+        const turn: TurnRecord = { ...p.turn, items: p.turn.items || [] };
+        setTurnsByThread((prev) => {
+          const cur = prev[p.threadId] || [];
+          if (cur.some((x) => x.id === turn.id)) return prev;
+          return { ...prev, [p.threadId]: [...cur, turn] };
+        });
+        return;
+      }
+
+      if (m === 'turn/completed' && p.threadId && p.turn) {
+        setTurnsByThread((prev) => {
+          const cur = prev[p.threadId] || [];
+          return {
+            ...prev,
+            [p.threadId]: cur.map((x) =>
+              x.id === p.turn.id ? { ...x, status: p.turn.status, error: p.turn.error } : x,
+            ),
+          };
+        });
+        setLivePlanByThread((prev) => {
+          const next = { ...prev };
+          delete next[p.threadId];
+          return next;
+        });
+        return;
+      }
+
+      if (m === 'item/started' || m === 'item/completed') {
+        if (p.threadId && p.turnId && p.item) {
+          setTurnsByThread((prev) => ({
+            ...prev,
+            [p.threadId]: upsertTurnItem(prev[p.threadId] || [], p.turnId, p.item as ThreadItem),
+          }));
+        }
+        return;
+      }
+
+      if (m === 'item/agentMessage/delta' && p.threadId && p.turnId && p.itemId) {
+        setTurnsByThread((prev) => ({
+          ...prev,
+          [p.threadId]: appendItemDelta(
+            prev[p.threadId] || [],
+            p.turnId,
+            p.itemId,
+            'text',
+            String(p.delta || ''),
+            'agentMessage',
+          ),
+        }));
+        return;
+      }
+
+      if (
+        (m === 'item/reasoning/summaryTextDelta' || m === 'item/reasoning/textDelta') &&
+        p.threadId &&
+        p.turnId &&
+        p.itemId
+      ) {
+        setTurnsByThread((prev) => ({
+          ...prev,
+          [p.threadId]: appendItemDelta(
+            prev[p.threadId] || [],
+            p.turnId,
+            p.itemId,
+            'text',
+            String(p.delta || ''),
+            'reasoning',
+          ),
+        }));
+        return;
+      }
+
+      if (
+        (m === 'item/commandExecution/outputDelta' || m === 'command/exec/outputDelta') &&
+        p.threadId &&
+        p.turnId &&
+        p.itemId
+      ) {
+        setTurnsByThread((prev) => ({
+          ...prev,
+          [p.threadId]: appendItemDelta(
+            prev[p.threadId] || [],
+            p.turnId,
+            p.itemId,
+            'aggregatedOutput',
+            String(p.delta || ''),
+            'commandExecution',
+          ),
+        }));
+        return;
+      }
+
+      if (m === 'turn/plan/updated' && p.threadId) {
+        const steps = Array.isArray(p.plan)
+          ? p.plan.map((s: any) => `- [${s.status}] ${s.step}`).join('\n')
+          : '';
+        const text = [p.explanation, steps].filter(Boolean).join('\n');
+        setLivePlanByThread((prev) => ({ ...prev, [p.threadId]: text }));
+      }
+    },
+    [loadThreadHistory, loadThreadsAndModels],
+  );
+
+  useEffect(() => {
+    if (authState !== 'ready') return;
+    const client = new CodexWSClient();
+    clientRef.current = client;
+    const unsub = client.onEnvelope(handleEnvelope);
+    const unsubConn = client.onConnectionChange((open) => {
+      setWsOpen(open);
+      if (open) {
+        if (activeThreadRef.current) {
+          void loadThreadHistory(client, activeThreadRef.current);
+        }
+      } else if (authEnabledRef.current) {
+        void refreshAuth();
+      }
+    });
+    client.connect();
+    return () => {
+      unsub();
+      unsubConn();
+      setWsOpen(false);
+      client.disconnect();
+      clientRef.current = null;
+    };
+  }, [authState, handleEnvelope, loadThreadHistory, refreshAuth]);
+
+  const activeThread = useMemo(
+    () => threads.find((t) => t.id === activeThreadId) || archivedThreads.find((t) => t.id === activeThreadId) || null,
+    [threads, archivedThreads, activeThreadId],
+  );
+
+  const activeTurns = activeThreadId ? turnsByThread[activeThreadId] || [] : [];
+  const isTurnActive = activeTurns.some((t) => t.status === 'inProgress');
+
+  const handleSelectThread = async (threadId: string) => {
+    setActiveThreadId(threadId);
+    if (clientRef.current) {
+      await loadThreadHistory(clientRef.current, threadId);
+    }
+  };
+
+  const handleNewThread = async (cwd: string) => {
+    const client = clientRef.current;
+    if (!client) return;
+    try {
+      const res = await client.rpc<{ thread: ThreadSummary }>('thread/start', {
+        cwd,
+        persistExtendedHistory: true,
+        experimentalRawEvents: false,
+      });
+      if (res?.thread) {
+        setThreads((prev) => [res.thread, ...prev.filter((x) => x.id !== res.thread.id)]);
+        setTurnsByThread((prev) => ({ ...prev, [res.thread.id]: res.thread.turns || [] }));
+        setActiveThreadId(res.thread.id);
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to start thread');
+    }
+  };
+
+  const handleArchiveThread = async (threadId: string, unarchive = false) => {
+    const client = clientRef.current;
+    if (!client) return;
+    try {
+      await client.rpc(unarchive ? 'thread/unarchive' : 'thread/archive', { threadId });
+      await loadThreadsAndModels(client);
+      if (!unarchive && activeThreadId === threadId) {
+        setActiveThreadId(null);
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Archive operation failed');
+    }
+  };
+
+  const handleForkThread = async (threadId: string) => {
+    const client = clientRef.current;
+    if (!client) return;
+    try {
+      const res = await client.rpc<{ thread: ThreadSummary }>('thread/fork', {
+        threadId,
+        persistExtendedHistory: true,
+      });
+      if (res?.thread) {
+        setThreads((prev) => [res.thread, ...prev.filter((x) => x.id !== res.thread.id)]);
+        setTurnsByThread((prev) => ({ ...prev, [res.thread.id]: res.thread.turns || [] }));
+        setActiveThreadId(res.thread.id);
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Fork failed');
+    }
+  };
+
+  const handleSend = async (text: string, attachments: UploadedAttachment[]) => {
+    const client = clientRef.current;
+    if (!client || !activeThreadId) return;
+
+    const input: UserInputPart[] = [];
+    const fileNotes: string[] = [];
+    for (const att of attachments) {
+      if (att.isImage) {
+        input.push({ type: 'localImage', path: att.path });
+      } else {
+        fileNotes.push(`[attached file: ${att.path}]`);
+      }
+    }
+    const finalText = [text, ...fileNotes].filter(Boolean).join('\n');
+    if (finalText) {
+      input.push({ type: 'text', text: finalText, text_elements: [] });
+    }
+
+    const runningTurn = activeTurns.find((t) => t.status === 'inProgress');
+    if (runningTurn) {
+      await client.rpc('turn/steer', {
+        threadId: activeThreadId,
+        expectedTurnId: runningTurn.id,
+        input,
+      });
+      return;
+    }
+
+    if (activeThread?.status?.type === 'notLoaded') {
+      await client.rpc('thread/resume', {
+        threadId: activeThreadId,
+        persistExtendedHistory: true,
+      });
+    }
+
+    const turnParams: Record<string, unknown> = {
+      threadId: activeThreadId,
+      input,
+      effort,
+    };
+    if (selectedModel) {
+      turnParams.model = selectedModel;
+    }
+    if (mode === 'plan' && selectedModel) {
+      turnParams.collaborationMode = {
+        mode: 'plan',
+        settings: { model: selectedModel, reasoning_effort: effort },
+      };
+    }
+
+    await client.rpc('turn/start', turnParams);
+  };
+
+  const handleInterrupt = async () => {
+    const client = clientRef.current;
+    const runningTurn = activeTurns.find((t) => t.status === 'inProgress');
+    if (!client || !activeThreadId || !runningTurn) return;
+    await client.rpc('turn/interrupt', {
+      threadId: activeThreadId,
+      turnId: runningTurn.id,
+    });
+  };
+
+  const handleLoadMore = async (archived: boolean) => {
+    const client = clientRef.current;
+    const cursor = archived ? archivedCursor : threadsCursor;
+    if (!client || !cursor) return;
+    setLoadingList(true);
+    try {
+      const res = await client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
+        archived,
+        limit: archived ? 50 : 100,
+        cursor,
+      });
+      const more = res?.data || [];
+      if (archived) {
+        setArchivedThreads((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...more.filter((x) => !seen.has(x.id))];
+        });
+        setArchivedCursor(res?.nextCursor || null);
+      } else {
+        setThreads((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...more.filter((x) => !seen.has(x.id))];
+        });
+        setThreadsCursor(res?.nextCursor || null);
+      }
+    } catch {
+      // Ignore transient pagination error.
+    } finally {
+      setLoadingList(false);
+    }
+  };
+
+  const handleApprovalRespond = async (id: unknown, result: unknown, epoch?: number, rpcError?: RPCError) => {
+    const client = clientRef.current;
+    if (!client) throw new Error('Not connected');
+    await client.respondServerRequest(id, result, epoch, rpcError);
+    const k = `${epoch ?? 0}:${JSON.stringify(id)}`;
+    setPendingRequests((prev) => prev.filter((x) => x.key !== k));
+  };
+
+  const effectiveConnected = wsOpen && status.connected;
+
+  if (authState === 'loading') {
+    return (
+      <div className="flex h-full items-center justify-center text-sm text-slate-400">
+        Connecting...
+      </div>
+    );
+  }
+
+  if (authState === 'login') {
+    return <LoginScreen onSuccess={() => setAuthState('ready')} />;
+  }
+
+  return (
+    <div className="flex h-full w-full overflow-hidden bg-[#0b0f17] text-slate-100">
+      <Sidebar
+        threads={threads}
+        archivedThreads={archivedThreads}
+        activeThreadId={activeThreadId}
+        open={sidebarOpen}
+        loading={loadingList}
+        hasMoreThreads={Boolean(threadsCursor)}
+        hasMoreArchived={Boolean(archivedCursor)}
+        onClose={() => setSidebarOpen(false)}
+        onRefresh={() => clientRef.current && void loadThreadsAndModels(clientRef.current)}
+        onLoadMore={(arch) => void handleLoadMore(arch)}
+        onSelectThread={(id) => void handleSelectThread(id)}
+        onNewThread={(cwd) => void handleNewThread(cwd)}
+        onArchiveThread={(id, unarch) => void handleArchiveThread(id, unarch)}
+        onForkThread={(id) => void handleForkThread(id)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center justify-between border-b border-slate-800/80 bg-[#0d131f]/90 px-3 py-2.5 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 lg:hidden"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-medium text-slate-100">
+                {activeThread
+                  ? (activeThread.name || activeThread.preview || 'Conversation').replace(/\s+/g, ' ').trim()
+                  : 'Codex Server'}
+              </div>
+              {activeThread && (
+                <div className="truncate font-mono text-[11px] text-slate-400">
+                  {folderLabel(activeThread.cwd)} · {activeThread.cwd}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                effectiveConnected
+                  ? 'bg-emerald-500/15 text-emerald-300'
+                  : 'bg-rose-500/15 text-rose-300'
+              }`}
+              title={status.lastError || status.upstreamUrl}
+            >
+              {effectiveConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
+              <span className="hidden sm:inline">{effectiveConnected ? 'Connected' : 'Reconnecting'}</span>
+            </span>
+
+            {authEnabled && (
+              <button
+                type="button"
+                onClick={() => void logout().then(() => setAuthState('login'))}
+                title="Sign out"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </header>
+
+        <ChatView
+          turns={activeTurns}
+          livePlan={activeThreadId ? livePlanByThread[activeThreadId] : undefined}
+        />
+
+        <Composer
+          disabled={!effectiveConnected || !activeThreadId}
+          isTurnActive={isTurnActive}
+          models={models}
+          selectedModel={selectedModel}
+          effort={effort}
+          mode={mode}
+          onModelChange={setSelectedModel}
+          onEffortChange={setEffort}
+          onModeChange={setMode}
+          onSend={handleSend}
+          onInterrupt={() => void handleInterrupt()}
+          onUnauthorized={() => setAuthState('login')}
+        />
+      </div>
+
+      <ApprovalModal
+        request={pendingRequests[0] || null}
+        onRespond={handleApprovalRespond}
+      />
+    </div>
+  );
+}
+
+export default App;

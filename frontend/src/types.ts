@@ -1,0 +1,94 @@
+export type ThreadStatus =
+  | { type: 'notLoaded' }
+  | { type: 'idle' }
+  | { type: 'active'; activeFlags?: string[] }
+  | { type: 'systemError' };
+
+export interface ThreadSummary {
+  id: string;
+  preview: string;
+  name?: string | null;
+  cwd: string;
+  createdAt: number;
+  updatedAt: number;
+  status: ThreadStatus;
+  source?: unknown;
+  modelProvider?: string;
+  cliVersion?: string;
+  turns?: TurnRecord[];
+}
+
+export interface TurnRecord {
+  id: string;
+  status: 'completed' | 'interrupted' | 'failed' | 'inProgress';
+  error?: { message?: string } | null;
+  items: ThreadItem[];
+}
+
+export type UserInputPart =
+  | { type: 'text'; text: string; text_elements?: unknown[] }
+  | { type: 'localImage'; path: string }
+  | { type: 'image'; url: string };
+
+export interface ThreadItem {
+  id: string;
+  type: string;
+  // userMessage
+  content?: UserInputPart[];
+  // agentMessage / plan / reasoning
+  text?: string;
+  summary?: string[];
+  // commandExecution
+  command?: string;
+  cwd?: string;
+  status?: string;
+  aggregatedOutput?: string | null;
+  exitCode?: number | null;
+  durationMs?: number | null;
+  // fileChange
+  changes?: Array<{ path?: string; kind?: { type?: string } | string; diff?: string }>;
+  // mcpToolCall / dynamicToolCall
+  server?: string;
+  tool?: string;
+  arguments?: unknown;
+  result?: unknown;
+  error?: { message?: string } | null;
+  // webSearch
+  query?: string;
+}
+
+export interface ModelInfo {
+  id: string;
+  model: string;
+  displayName: string;
+  description?: string;
+  isDefault?: boolean;
+  defaultReasoningEffort?: string;
+  supportedReasoningEfforts?: Array<{ reasoningEffort: string; description?: string }>;
+}
+
+export interface ServerStatus {
+  connected: boolean;
+  epoch?: number;
+  upstreamUrl: string;
+  lastError?: string;
+  clientCount: number;
+  pendingApprovals: number;
+}
+
+export interface PendingServerRequest {
+  key: string;
+  epoch?: number;
+  id: unknown;
+  method: string;
+  params: Record<string, unknown>;
+}
+
+export interface UploadedAttachment {
+  id: string;
+  filename: string;
+  path: string;
+  url: string;
+  size: number;
+  isImage: boolean;
+}

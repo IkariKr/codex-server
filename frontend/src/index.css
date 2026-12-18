@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@layer base {
+  html, body, #root {
+    height: 100dvh;
+    overflow: hidden;
+    background-color: #0b0f17;
+    color: #e2e8f0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Custom slim scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.22);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.4);
+  }
+}
+
+.prose-codex pre {
+  background: #060910;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  overflow-x: auto;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  margin: 0.5rem 0;
+}
+
+.prose-codex code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+}
+
+.prose-codex :not(pre) > code {
+  background: rgba(148, 163, 184, 0.14);
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.3rem;
+}
+
+.prose-codex p {
+  margin: 0.35rem 0;
+}
+
+.prose-codex ul, .prose-codex ol {
+  margin: 0.35rem 0 0.35rem 1.25rem;
+}
+
+.prose-codex ul { list-style-type: disc; }
+.prose-codex ol { list-style-type: decimal; }
+
+.prose-codex a {
+  color: #38bdf8;
+  text-decoration: underline;
+}

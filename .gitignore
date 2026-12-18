@@ -1,0 +1,16 @@
+# Binaries & build outputs
+/codex-server
+/codex-server.exe
+/codex-server-*.exe
+/dist/
+/frontend/node_modules/
+/frontend/dist/
+/internal/web/dist/
+*.tsbuildinfo
+
+# Local runtime & secrets
+/.codex-server/
+*.db
+*.log
+*.env
+.env.*
