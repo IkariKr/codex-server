@@ -10,6 +10,8 @@ interface Props {
   threads: ThreadSummary[];
   archivedThreads: ThreadSummary[];
   activeThreadId: string | null;
+  newPathModal: boolean;
+  setNewPathModal: (open: boolean) => void;
   open: boolean;
   loading: boolean;
   hasMoreThreads?: boolean;
@@ -29,7 +31,7 @@ export function Sidebar({
   threads,
   archivedThreads,
   activeThreadId,
-  open,
+  newPathModal, setNewPathModal, open,
   loading,
   hasMoreThreads,
   hasMoreArchived,
@@ -46,7 +48,6 @@ export function Sidebar({
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
-  const [newPathModal, setNewPathModal] = useState(false);
   const [customCwd, setCustomCwd] = useState('');
 
   const list = showArchived ? archivedThreads : threads;
@@ -131,7 +132,7 @@ export function Sidebar({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search projects or threads..."
+              id="thread-search" placeholder="Search projects or threads..."
               className="w-full rounded-lg border border-slate-800 bg-slate-900/90 py-1.5 pr-3 pl-8 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
             />
           </div>
@@ -339,8 +340,8 @@ export function Sidebar({
       {newPathModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
-            <h3 className="text-sm font-semibold text-slate-100">New Codex Conversation</h3>
-            <p className="mt-1 text-xs text-slate-400">Workspace directory (`cwd`) on the host machine:</p>
+            <h3 className="text-sm font-semibold text-slate-100">新建会话</h3>
+            <p className="mt-1 text-xs text-slate-400">请输入本机工作目录</p>
             <input
               type="text"
               autoFocus
@@ -355,7 +356,7 @@ export function Sidebar({
                 onClick={() => setNewPathModal(false)}
                 className="rounded-xl px-3 py-1.5 text-xs text-slate-400 hover:bg-slate-800"
               >
-                Cancel
+                取消
               </button>
               <button
                 type="button"
@@ -368,7 +369,7 @@ export function Sidebar({
                 }}
                 className="rounded-xl bg-sky-500 px-4 py-1.5 text-xs font-medium text-slate-950 hover:bg-sky-400"
               >
-                Start Thread
+                新建会话
               </button>
             </div>
           </div>

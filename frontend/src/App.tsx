@@ -1,3 +1,4 @@
+import { findLastThread, lastThread, rememberThread } from './startup';
 import { contextUsage, type ContextUsage } from './contextUsage';
 import { hydrateLive, reconcileTurns } from './threadSync';
 import { collaboration, completedPlan, mergeFinalItems, planRequest, implementOption } from './planMode';
@@ -53,6 +54,9 @@ export function App() {
     if (activeThreadId) setModes(prev => ({ ...prev, [activeThreadId]: next }));
   };
   const [planTurns, setPlanTurns] = useState<Record<string, string>>({});
+  const startup = useRef(true);
+  const [landing, setLanding] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [newPathModal, setNewPathModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
@@ -100,6 +104,38 @@ export function App() {
     void refreshAuth();
   }, [refreshAuth]);
 
+  const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string, subscribe = false) => {
+    const token = { changed: false };
+    try {
+      historyReads.current.set(threadId, token);
+      // Resume joins the app-server event stream. The Hub is shared by
+      // multiple phones, so a tab must never unsubscribe another viewer.
+      const read = () => client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: true });
+      const res = subscribe && !archivedRef.current.some(t => t.id === threadId)
+        ? await client.rpc<{ thread: ThreadSummary }>('thread/resume', { threadId }, 12000)
+            .then(r => Array.isArray(r?.thread?.turns) ? r : read(), read)
+        : await read();
+      if (historyReads.current.get(threadId) !== token || client !== clientRef.current) return;
+      if (res?.thread?.id === threadId) {
+        const loadedTurns = res.thread.turns || [];
+        if (token.changed) {
+          // Keep live items, but still hydrate older history on first open.
+          setTurnsByThread(prev => ({
+            ...prev, [threadId]: hydrateLive(loadedTurns, prev[threadId] || []),
+          }));
+          return true;
+        }
+        setTurnsByThread((prev) => ({ ...prev, [threadId]: loadedTurns }));
+        setThreads((prev) => prev.map((t) => (t.id === threadId ? { ...t, ...res.thread } : t)));
+        return true;
+      }
+    } catch {
+      // Ignore transient read errors.
+    } finally {
+      if (historyReads.current.get(threadId) === token) historyReads.current.delete(threadId);
+    }
+  }, []);
+
   const loadThreadsAndModels = useCallback(async (client: CodexWSClient) => {
     setLoadingList(true);
     try {
@@ -116,6 +152,7 @@ export function App() {
         }),
         client.rpc<{ data: ModelInfo[] }>('model/list', { limit: 50 }).catch(() => ({ data: [] })),
       ]);
+      if (client !== clientRef.current) return;
       setThreads(mergeThreads([], activeRes?.data || []));
       setThreadsCursor(activeRes?.nextCursor || null);
       setArchivedThreads(mergeThreads([], archRes?.data || []));
@@ -131,43 +168,34 @@ export function App() {
           return def.model;
         });
       }
+      if (startup.current) {
+        const saved = lastThread();
+        const target = await findLastThread(saved, activeRes.data, archRes.data, async id => {
+          const page = await client.rpc<{ data: ThreadSummary[] }>('thread/list', {
+            includedThreadIds: [id], archived: false, limit: 1,
+          });
+          return page.data;
+        });
+        if (!startup.current || client !== clientRef.current) return;
+        if (target) {
+          const ok = await loadThreadHistory(client, target.id, true);
+          if (!startup.current || client !== clientRef.current) return;
+          if (!ok) throw new Error('restore failed');
+          setThreads(prev => mergeThreads(prev, [target]));
+          setActiveThreadId(target.id);
+        } else {
+          if (saved && lastThread() === saved) rememberThread(null);
+          setSidebarOpen(Boolean(activeRes.data.length || archRes.data.length));
+        }
+        startup.current = false;
+      }
+      setLanding('ready');
     } catch {
-      // Upstream may still be connecting; status event triggers reload.
+      if (client === clientRef.current) setLanding('error');
     } finally {
       setLoadingList(false);
     }
-  }, []);
-
-  const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string, subscribe = false) => {
-    const token = { changed: false };
-    try {
-      historyReads.current.set(threadId, token);
-      // Resume joins the app-server event stream. The Hub is shared by
-      // multiple phones, so a tab must never unsubscribe another viewer.
-      const read = () => client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: true });
-      const res = subscribe && !archivedRef.current.some(t => t.id === threadId)
-        ? await client.rpc<{ thread: ThreadSummary }>('thread/resume', { threadId }, 12000)
-            .then(r => Array.isArray(r?.thread?.turns) ? r : read(), read)
-        : await read();
-      if (historyReads.current.get(threadId) !== token || client !== clientRef.current) return;
-      if (res?.thread) {
-        const loadedTurns = res.thread.turns || [];
-        if (token.changed) {
-          // Keep live items, but still hydrate older history on first open.
-          setTurnsByThread(prev => ({
-            ...prev, [threadId]: hydrateLive(loadedTurns, prev[threadId] || []),
-          }));
-          return;
-        }
-        setTurnsByThread((prev) => ({ ...prev, [threadId]: loadedTurns }));
-        setThreads((prev) => prev.map((t) => (t.id === threadId ? { ...t, ...res.thread } : t)));
-      }
-    } catch {
-      // Ignore transient read errors.
-    } finally {
-      if (historyReads.current.get(threadId) === token) historyReads.current.delete(threadId);
-    }
-  }, []);
+  }, [loadThreadHistory]);
 
   const handleEnvelope = useCallback(
     (env: Envelope) => {
@@ -265,7 +293,19 @@ export function App() {
         return;
       }
 
-      if (m === 'thread/archived' && p.threadId) {
+      if ((m === 'thread/archived' || m === 'thread/deleted') && p.threadId) {
+        if (lastThread() === p.threadId) {
+          rememberThread(null);
+          if (startup.current) {
+            startup.current = false;
+            setLanding('ready');
+            setSidebarOpen(true);
+          }
+        }
+        if (activeThreadRef.current === p.threadId) {
+          setActiveThreadId(null);
+          setSidebarOpen(true);
+        }
         setThreads((prev) => prev.filter((t) => t.id !== p.threadId));
         return;
       }
@@ -415,7 +455,13 @@ export function App() {
   const activeTurns = activeThreadId ? turnsByThread[activeThreadId] || [] : [];
   const isTurnActive = activeTurns.some((t) => t.status === 'inProgress');
 
+  useEffect(() => {
+    if (activeThreadId) rememberThread(activeThreadId);
+  }, [activeThreadId]);
+
   const handleSelectThread = async (threadId: string) => {
+    startup.current = false;
+    setLanding('ready');
     setActiveThreadId(threadId);
     if (clientRef.current) {
       await loadThreadHistory(clientRef.current, threadId, true);
@@ -423,6 +469,8 @@ export function App() {
   };
 
   const handleNewThread = async (cwd: string) => {
+    startup.current = false;
+    setLanding('ready');
     const client = clientRef.current;
     if (!client) return;
     try {
@@ -448,6 +496,8 @@ export function App() {
       await client.rpc(unarchive ? 'thread/unarchive' : 'thread/archive', { threadId });
       await loadThreadsAndModels(client);
       if (!unarchive && activeThreadId === threadId) {
+        if (lastThread() === threadId) rememberThread(null);
+        setSidebarOpen(true);
         setActiveThreadId(null);
       }
     } catch (err) {
@@ -456,6 +506,8 @@ export function App() {
   };
 
   const handleForkThread = async (threadId: string) => {
+    startup.current = false;
+    setLanding('ready');
     const client = clientRef.current;
     if (!client) return;
     try {
@@ -637,7 +689,7 @@ export function App() {
 
   useEffect(() => {
     const client = clientRef.current;
-    if (!effectiveConnected || !client || (!sidebarOpen && activeThreadId)) return;
+    if (!effectiveConnected || !client || landing !== 'ready' || (!sidebarOpen && activeThreadId)) return;
     let disposed = false;
     let busy = false;
     const refreshRecent = async () => {
@@ -662,7 +714,7 @@ export function App() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refreshRecent);
     };
-  }, [sidebarOpen, activeThreadId, effectiveConnected]);
+  }, [sidebarOpen, activeThreadId, effectiveConnected, landing]);
 
   const editDisabled = !effectiveConnected || isTurnActive || activeThread?.status?.type === 'active' ||
     pending.some(d => d.threadId === activeThreadId);
@@ -800,6 +852,8 @@ export function App() {
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#0b0f17] text-slate-100">
       <Sidebar
+        newPathModal={newPathModal}
+        setNewPathModal={setNewPathModal}
         threads={threads}
         archivedThreads={archivedThreads}
         activeThreadId={activeThreadId}
@@ -866,7 +920,10 @@ export function App() {
             {authEnabled && (
               <button
                 type="button"
-                onClick={() => void logout().then(() => setAuthState('login'))}
+                onClick={() => void logout().then(() => {
+                  rememberThread(null);
+                  window.location.reload();
+                })}
                 title="Sign out"
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
               >
@@ -876,14 +933,34 @@ export function App() {
           </div>
         </header>
 
-        <ChatView
+        {!activeThreadId ? (
+          <main className="flex flex-1 flex-col items-center justify-center gap-4 px-5 text-center">
+            {!effectiveConnected || landing === 'loading' ? (
+              <p role="status" className="animate-pulse text-sm text-slate-400">{effectiveConnected ? '正在加载会话…' : '正在连接 Codex…'}</p>
+            ) : <>
+              <h2 className="text-lg font-semibold">{landing === 'error' ? '会话加载失败' : threads.length || archivedThreads.length ? '继续对话' : '开始第一个会话'}</h2>
+              <p className="text-sm text-slate-400">{threads.length || archivedThreads.length ? '从列表中选择会话，或在项目中开始新对话。' : '新建会话时，请填写电脑上的项目目录。'}</p>
+              <div className="flex flex-wrap justify-center gap-3 text-sm">
+                {landing === 'error' && <button className="px-3 text-sky-300" onClick={() => {
+                  setLanding('loading');
+                  if (clientRef.current) void loadThreadsAndModels(clientRef.current);
+                }}>重试</button>}
+                <button className="rounded-xl border border-slate-700 px-4 py-3" onClick={() => {
+                  setSidebarOpen(true);
+                  if (window.matchMedia('(min-width: 1024px)').matches) document.getElementById('thread-search')?.focus();
+                }}>选择会话</button>
+                <button className="rounded-xl bg-sky-400 px-4 py-3 font-medium text-slate-950" onClick={() => setNewPathModal(true)}>新建会话</button>
+              </div>
+            </>}
+          </main>
+        ) : <ChatView
           key={activeThreadId}
           sendSequence={sent.threadId === activeThreadId ? sent.sequence : 0}
           turns={activeTurns}
           controls={controls}
           pending={pending.filter(d => d.threadId === activeThreadId).map(d => d.item)}
           livePlan={activeThreadId ? livePlanByThread[activeThreadId] : undefined}
-        />
+        />}
 
         {showPrompt && (
           <UserInputPrompt
@@ -933,28 +1010,30 @@ export function App() {
           />
         )}
 
-        <Composer
-          threadId={activeThreadId}
-          usage={activeThreadId ? usage[activeThreadId] : null}
-          disabled={!effectiveConnected || !activeThreadId || !!controls.draft}
-          isTurnActive={isTurnActive}
-          models={models}
-          selectedModel={selectedModel}
-          effort={effort}
-          mode={mode}
-          blockedReason={composerBlockedReason}
-          onModelChange={setSelectedModel}
-          onEffortChange={setEffort}
-          onModeChange={setMode}
-          cwd={activeThread?.cwd}
-          rpc={async (method, params) => {
-            if (!clientRef.current) throw new Error('连接已断开');
-            return clientRef.current.rpc(method, params);
-          }}
-          onSend={(text, files, skills, plan) => handleSend(text, files, undefined, plan ? 'plan' : mode, skills)}
-          onInterrupt={() => void handleInterrupt()}
-          onUnauthorized={() => setAuthState('login')}
-        />
+        <div hidden={!activeThreadId} className="shrink-0">
+          <Composer
+            threadId={activeThreadId}
+            usage={activeThreadId ? usage[activeThreadId] : null}
+            disabled={!effectiveConnected || !activeThreadId || !!controls.draft}
+            isTurnActive={isTurnActive}
+            models={models}
+            selectedModel={selectedModel}
+            effort={effort}
+            mode={mode}
+            blockedReason={composerBlockedReason}
+            onModelChange={setSelectedModel}
+            onEffortChange={setEffort}
+            onModeChange={setMode}
+            cwd={activeThread?.cwd}
+            rpc={async (method, params) => {
+              if (!clientRef.current) throw new Error('连接已断开');
+              return clientRef.current.rpc(method, params);
+            }}
+            onSend={(text, files, skills, plan) => handleSend(text, files, undefined, plan ? 'plan' : mode, skills)}
+            onInterrupt={() => void handleInterrupt()}
+            onUnauthorized={() => setAuthState('login')}
+          />
+        </div>
       </div>
 
       <ApprovalModal

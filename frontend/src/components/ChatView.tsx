@@ -276,7 +276,7 @@ export function ChatView({ turns, livePlan, sendSequence, pending, controls }: P
       <div className="mx-auto max-w-3xl space-y-5">
         {turns.length === 0 && !pending.length && !controls.draft && (
           <div className="py-16 text-center text-sm text-slate-500">
-            Select a conversation or send a message to start a Codex turn.
+            发送第一条消息，开始对话。
           </div>
         )}
 
