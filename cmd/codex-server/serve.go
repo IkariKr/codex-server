@@ -23,6 +23,7 @@ func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	listenAddr := fs.String("listen", "127.0.0.1:8790", "HTTP listen address")
 	upstreamWS := fs.String("upstream-ws", "ws://127.0.0.1:3845", "Codex app-server WebSocket URL")
+	rotateDesktop := fs.Bool("rotate-desktop-runtime", false, "Rotate an idle, managed Windows Desktop app-server after an update")
 	spawnAppServer := fs.Bool("spawn-app-server", true, "Spawn codex app-server automatically if upstream-ws is not running")
 	noAuth := fs.Bool("no-auth", false, "Disable built-in password auth (loopback listen only unless --allow-insecure-no-auth is set)")
 	allowInsecureNoAuth := fs.Bool("allow-insecure-no-auth", false, "Allow --no-auth on non-loopback listen addresses (use only behind trusted reverse proxy)")
@@ -66,6 +67,7 @@ func runServe(args []string) error {
 	}
 
 	supervisor := appserver.NewSupervisor(*upstreamWS, *dataDir)
+	supervisor.RotateDesktop = *rotateDesktop
 	initCtx, initCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	if err := supervisor.EnsureRunning(initCtx, *spawnAppServer); err != nil {
 		log.Printf("[codex-server] warning: %v (hub will keep retrying)", err)

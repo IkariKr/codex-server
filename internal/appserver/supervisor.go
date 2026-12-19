@@ -63,13 +63,16 @@ func CheckReady(ctx context.Context, wsURL string) error {
 
 // Supervisor optionally spawns and monitors a local `codex app-server --listen` process.
 type Supervisor struct {
-	mu      sync.Mutex
-	wsURL   string
-	dataDir string
-	cmd     *exec.Cmd
-	logFile *os.File
-	doneCh  chan struct{}
-	managed bool
+	mu             sync.Mutex
+	wsURL          string
+	dataDir        string
+	cmd            *exec.Cmd
+	logFile        *os.File
+	doneCh         chan struct{}
+	managed        bool
+	managedDesktop bool
+	// RotateDesktop opts into idle rotation of the managed Desktop child. Set before Watchdog.
+	RotateDesktop bool
 }
 
 // NewSupervisor creates a supervisor targeting wsURL.
@@ -95,11 +98,24 @@ func (s *Supervisor) EnsureRunning(ctx context.Context, spawnIfMissing bool) err
 		return nil
 	}
 
+	if s.managed && s.doneCh != nil {
+		select {
+		case <-s.doneCh:
+		default:
+			return fmt.Errorf("managed app-server is still running but not ready")
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	bin, err := FindCodexBinary()
 	if err != nil {
 		return fmt.Errorf("codex executable not found: %w", err)
 	}
 
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	args := buildAppServerArgs(bin, s.wsURL)
 	cmd := exec.Command(bin.Path, args...)
 	var openedLog *os.File
@@ -124,6 +140,7 @@ func (s *Supervisor) EnsureRunning(ctx context.Context, spawnIfMissing bool) err
 	s.logFile = openedLog
 	s.doneCh = done
 	s.managed = true
+	s.managedDesktop = bin.Source == "desktop-bundled"
 
 	go func(c *exec.Cmd, f *os.File, ch chan struct{}) {
 		_ = c.Wait()
@@ -179,14 +196,29 @@ func (s *Supervisor) Watchdog(ctx context.Context, spawnIfMissing bool) {
 	}
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+	var policy maintenance
+	var next time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-			_ = s.EnsureRunning(probeCtx, true)
+			err := s.EnsureRunning(probeCtx, true)
 			cancel()
+			if err != nil {
+				policy.samples = 0
+				continue
+			}
+			if s.RotateDesktop && runtime.GOOS == "windows" && time.Now().After(next) {
+				next = time.Now().Add(time.Minute)
+				s.mu.Lock()
+				desktop := s.managedDesktop
+				s.mu.Unlock()
+				if desktop {
+					s.maintain(ctx, &policy)
+				}
+			}
 		}
 	}
 }

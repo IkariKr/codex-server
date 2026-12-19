@@ -92,3 +92,12 @@ go build -trimpath -o codex-server ./cmd/codex-server
 - [安全模型与反代指南](SECURITY.md)
 - [免责声明](DISCLAIMER.md)
 - [Apache License 2.0](LICENSE)
+
+## Windows 桌面端自动更新
+
+保留官方自动更新。使用 `codex-server doctor --json` 对比本机监听进程和已注册的桌面安装包。请使用 `ws://127.0.0.1:3845` 这样的回环 IP 直连地址。启动内置程序前会检查宿主文件。已运行的进程仅在命令行明确启用 `features.code_mode_host=true` 时检查该依赖。
+
+- `runtime.state` 可为 `healthy`、`outdated`、`broken`、`unreachable` 或 `unknown`。版本按数字分段比较。就绪探测成功仍可能缺少文件。
+- 可加 `--check-idle` 读取本机已加载线程状态。仅 `idle: true` 表示本次采样空闲。未检查或无法确认时为 null。找不到程序、上游不可达、运行环境损坏或请求的空闲检测失败时退出码为 1，仍可解析标准输出。报告包含本地路径。
+- `codex-server serve --rotate-desktop-runtime` 可选开启托管更新。仅管理自己启动的 Windows 桌面内置子进程。约每分钟检查一次，确认新版两个程序文件均可用，连续三次空闲并在切换前复测。每个管理进程对同一目标版本仅尝试切换一次。客户端可能短暂断线。采样不能锁定新任务入口，要求完全不中断时请保持默认关闭。
+- 如果设置 `--spawn-app-server=false`、复用已有服务或单独运行 desktop 启动器，请由外部管理者负责重启。需核验进程归属、替代版本和多次空闲采样。避免仅凭端口终止进程，任务状态未知时保留人工检查。远程服务和自定义 CLI 不自动切换。

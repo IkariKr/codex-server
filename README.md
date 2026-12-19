@@ -92,3 +92,12 @@ This ensures `codex app-server` is running on `ws://127.0.0.1:3845` and launches
 - [Security Policy & Reverse Proxy Guide](SECURITY.md)
 - [Disclaimer](DISCLAIMER.md)
 - [Apache License 2.0](LICENSE)
+
+## Windows desktop updates
+
+Leave official automatic updates enabled. Run `codex-server doctor --json` to compare a direct local Windows listener with the registered Desktop package. Use a numeric loopback address such as `ws://127.0.0.1:3845`. Desktop launches require a nonempty companion host file. For existing processes the host check applies when the command line explicitly enables `features.code_mode_host=true`. CLI overrides and remote servers are never rotated.
+
+- `runtime.state` is `healthy`, `outdated`, `broken`, `unreachable` or `unknown`. A successful readiness probe alone cannot confirm file health. Version comparisons use numeric components.
+- Optional `--check-idle` reads loaded thread status from the local server. Only `idle: true` indicates an idle sample. Null means unchecked or unknown. Parse stdout even on exit 1 (binary unavailable, unreachable, broken or requested idle check failed). Reports contain local paths.
+- Opt in with `codex-server serve --rotate-desktop-runtime`. For its own bundled Windows child, the supervisor checks about once a minute, requires a newer package with both files and three idle samples, then checks again before stopping the child. One rotation attempt per target version per supervisor lifetime. Clients may briefly disconnect. Samples cannot lock out a new turn. Leave rotation off if uninterrupted operation is essential.
+- With `--spawn-app-server=false`, an already running server or a separate desktop launcher, the external owner handles restarts. Verify process identity, replacement readiness and repeated idle samples before switching. Never terminate by port alone. Unknown activity requires manual review.

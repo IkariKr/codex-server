@@ -1,6 +1,7 @@
 package appserver
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,11 @@ func FindCodexBinary() (CodexBinary, error) {
 
 	if runtime.GOOS == "windows" {
 		if bundled := findWindowsDesktopCodexExe(); bundled != "" {
+			if missing, err := runtimeFiles(bundled, true); err != nil {
+				return CodexBinary{}, fmt.Errorf("inspect Desktop runtime: %w", err)
+			} else if missing != "" {
+				return CodexBinary{}, fmt.Errorf("Desktop runtime incomplete or inaccessible: %s", missing)
+			}
 			return CodexBinary{Path: bundled, Source: "desktop-bundled"}, nil
 		}
 	}
@@ -36,12 +42,15 @@ func FindCodexBinary() (CodexBinary, error) {
 }
 
 func findWindowsDesktopCodexExe() string {
+	if p := registeredDesktop(); p != "" {
+		return p
+	}
 	progFiles := os.Getenv("ProgramFiles")
 	if progFiles == "" {
 		progFiles = `C:\Program Files`
 	}
 
-	// WindowsApps denies directory listing to standard users, so query HKCU AppModel package names first.
+	// WindowsApps denies directory listing to standard users, so query HKCU AppModel package names as a fallback.
 	if out, err := exec.Command("reg", "query", `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages`).Output(); err == nil {
 		var pkgDirs []string
 		for _, line := range strings.Split(string(out), "\n") {
@@ -51,11 +60,15 @@ func findWindowsDesktopCodexExe() string {
 				continue
 			}
 			pkg := trimmed[idx+1:]
-			if strings.HasPrefix(pkg, "OpenAI.Codex_") {
+			if v, _ := packageVersion(pkg); v != "" {
 				pkgDirs = append(pkgDirs, pkg)
 			}
 		}
-		sort.Sort(sort.Reverse(sort.StringSlice(pkgDirs)))
+		sort.Slice(pkgDirs, func(i, j int) bool {
+			_, a := packageVersion(pkgDirs[i])
+			_, b := packageVersion(pkgDirs[j])
+			return a > b
+		})
 		for _, pkg := range pkgDirs {
 			candidate := filepath.Join(progFiles, "WindowsApps", pkg, "app", "resources", "codex.exe")
 			if _, err := os.Stat(candidate); err == nil {
@@ -69,8 +82,14 @@ func findWindowsDesktopCodexExe() string {
 	if err != nil || len(matches) == 0 {
 		return ""
 	}
-	sort.Strings(matches)
-	return matches[len(matches)-1]
+	var best string
+	var highest uint64
+	for _, p := range matches {
+		if _, v := desktopVersion(p); v > highest {
+			best, highest = p, v
+		}
+	}
+	return best
 }
 
 // FindDesktopLauncher locates the Codex Desktop launcher executable on the host.
