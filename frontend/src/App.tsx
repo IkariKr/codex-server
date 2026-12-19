@@ -1,3 +1,4 @@
+import { mergeThreads } from './threadList';
 import { assertHistory, messageParts } from './messageEdit';
 import type { Edit, EditControls } from './components/UserBubble';
 import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
@@ -102,10 +103,9 @@ export function App() {
         }),
         client.rpc<{ data: ModelInfo[] }>('model/list', { limit: 50 }).catch(() => ({ data: [] })),
       ]);
-      const activeList = activeRes?.data || [];
-      setThreads(activeList);
+      setThreads(mergeThreads([], activeRes?.data || []));
       setThreadsCursor(activeRes?.nextCursor || null);
-      setArchivedThreads(archRes?.data || []);
+      setArchivedThreads(mergeThreads([], archRes?.data || []));
       setArchivedCursor(archRes?.nextCursor || null);
 
       const mList = modelsRes?.data || [];
@@ -566,16 +566,10 @@ export function App() {
       });
       const more = res?.data || [];
       if (archived) {
-        setArchivedThreads((prev) => {
-          const seen = new Set(prev.map((x) => x.id));
-          return [...prev, ...more.filter((x) => !seen.has(x.id))];
-        });
+        setArchivedThreads((prev) => mergeThreads(prev, more));
         setArchivedCursor(res?.nextCursor || null);
       } else {
-        setThreads((prev) => {
-          const seen = new Set(prev.map((x) => x.id));
-          return [...prev, ...more.filter((x) => !seen.has(x.id))];
-        });
+        setThreads((prev) => mergeThreads(prev, more));
         setThreadsCursor(res?.nextCursor || null);
       }
     } catch {
