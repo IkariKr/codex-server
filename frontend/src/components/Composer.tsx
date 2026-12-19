@@ -1,5 +1,5 @@
 import { AttachmentStrip, type DraftAttachment } from './AttachmentStrip';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Paperclip, Send, Square, X } from 'lucide-react';
 import type { ModelInfo, UploadedAttachment } from '../types';
 import { uploadAttachment, UnauthorizedError } from '../api/client';
@@ -36,6 +36,35 @@ export function Composer({
   onUnauthorized,
 }: Props) {
   const [text, setText] = useState('');
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = textarea.current;
+    if (!el) return;
+    const viewport = window.visualViewport;
+    const resize = () => {
+      const limit = Math.min(200, Math.floor((viewport?.height ?? window.innerHeight) * 0.3));
+      const scroll = el.scrollTop;
+      el.style.maxHeight = limit + 'px';
+      el.style.height = 'auto';
+      el.style.height = (el.value ? Math.min(el.scrollHeight, limit) : 38) + 'px';
+      el.scrollTop = scroll;
+    };
+    resize();
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      resize();
+    });
+    observer.observe(el);
+    viewport?.addEventListener('resize', resize);
+    window.addEventListener('resize', resize);
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener('resize', resize);
+      window.removeEventListener('resize', resize);
+    };
+  }, [text]);
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const previews = useRef(new Set<string>());
   useEffect(() => {
@@ -173,6 +202,7 @@ export function Composer({
             </button>
 
             <textarea
+              ref={textarea}
               rows={1}
               value={text}
               disabled={inputDisabled || sending}
@@ -188,9 +218,9 @@ export function Composer({
                 composingRef.current = false;
               }}
               placeholder={
-                blockedReason || (isTurnActive ? 'Send follow-up steer to running turn...' : 'Message Codex...')
+                blockedReason || (isTurnActive ? 'Send follow-up...' : 'Message Codex...')
               }
-              className="max-h-36 min-w-0 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              className="overflow-y-auto min-w-0 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
 
             {isTurnActive && (
@@ -246,6 +276,7 @@ export function Composer({
 
           <button
             type="button"
+            disabled={disabled || !selectedModel || sending}
             onClick={() => onModeChange(mode === 'plan' ? 'default' : 'plan')}
             className={`shrink-0 whitespace-nowrap rounded-lg border px-2 py-1 font-medium transition ${
               mode === 'plan'
