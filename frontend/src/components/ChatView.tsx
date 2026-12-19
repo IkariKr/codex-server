@@ -1,3 +1,4 @@
+import { UserBubble, InlineEdit, type EditControls } from './UserBubble';
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -17,6 +18,7 @@ import { renderSafeMarkdown } from '../utils/markdown';
 
 interface Props {
   turns: TurnRecord[];
+  controls: EditControls;
   sendSequence: number;
   pending: ThreadItem[];
   livePlan?: string;
@@ -82,30 +84,8 @@ function CollapsibleTool({
 
 function renderItem(item: ThreadItem) {
   switch (item.type) {
-    case 'userMessage': {
-      const parts = Array.isArray(item.content) ? item.content : [];
-      const text = parts
-        .filter((p) => p.type === 'text')
-        .map((p) => (p as { text: string }).text)
-        .join('\n');
-      const images = parts.filter((p) => p.type === 'localImage' || p.type === 'image');
-      return (
-        <div key={item.id} className="flex justify-end">
-          <div className="max-w-[88%] rounded-2xl rounded-br-sm border border-sky-500/25 bg-sky-500/15 px-3.5 py-2.5 text-sm text-slate-100 sm:max-w-[78%]">
-            {text && <div className="whitespace-pre-wrap break-words">{text}</div>}
-            {images.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] text-sky-300">
-                {images.map((im, idx) => (
-                  <span key={idx} className="rounded bg-sky-950/60 px-2 py-0.5 font-mono">
-                    [image: {'path' in im ? im.path.split(/[\\/]/).pop() : 'attachment'}]
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      );
-    }
+    case 'userMessage':
+      return <UserBubble key={item.id} item={item} />;
 
     case 'agentMessage': {
       const html = renderSafeMarkdown(item.text || '');
@@ -249,17 +229,25 @@ function WorkSummary({ turn, items }: { turn: TurnRecord; items: ThreadItem[] })
   );
 }
 
-function TurnItems({ turn }: { turn: TurnRecord }) {
+function TurnItems({ turn, controls }: { turn: TurnRecord; controls: EditControls }) {
+  const render = (item: ThreadItem) => {
+    if (item.type !== 'userMessage') return renderItem(item);
+    const edit = controls.draft;
+    if (edit && edit.item.id === item.id && edit.turns[edit.index].id === turn.id) {
+      return <InlineEdit key={item.id} edit={edit} controls={controls} />;
+    }
+    return <UserBubble key={item.id} item={item} turn={turn} controls={controls} />;
+  };
   const work = workItems(turn);
-  if (!work.length) return turn.items.map(renderItem);
+  if (!work.length) return turn.items.map(render);
   const grouped = new Set(work);
   return turn.items.map(item => {
     if (item === work[0]) return <WorkSummary key={turn.id + '-work'} turn={turn} items={work} />;
-    return grouped.has(item) ? null : renderItem(item);
+    return grouped.has(item) ? null : render(item);
   });
 }
 
-export function ChatView({ turns, livePlan, sendSequence, pending }: Props) {
+export function ChatView({ turns, livePlan, sendSequence, pending, controls }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickBottomRef = useRef(true);
 
@@ -282,7 +270,7 @@ export function ChatView({ turns, livePlan, sendSequence, pending }: Props) {
   return (
     <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
       <div className="mx-auto max-w-3xl space-y-5">
-        {turns.length === 0 && !pending.length && (
+        {turns.length === 0 && !pending.length && !controls.draft && (
           <div className="py-16 text-center text-sm text-slate-500">
             Select a conversation or send a message to start a Codex turn.
           </div>
@@ -290,7 +278,7 @@ export function ChatView({ turns, livePlan, sendSequence, pending }: Props) {
 
         {turns.map((turn) => (
           <div key={turn.id} className="space-y-3">
-            <TurnItems turn={turn} />
+            <TurnItems turn={turn} controls={controls} />
             {turn.status === 'failed' && turn.error?.message && (
               <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
@@ -302,6 +290,9 @@ export function ChatView({ turns, livePlan, sendSequence, pending }: Props) {
             )}
           </div>
         ))}
+
+        {controls.draft && !turns.some(t => t.id === controls.draft!.turns[controls.draft!.index].id) &&
+          <InlineEdit edit={controls.draft} controls={controls} />}
 
         {pending.map(item => (
           <div key={item.id} className="opacity-80">

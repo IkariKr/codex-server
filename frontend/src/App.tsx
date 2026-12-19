@@ -1,3 +1,5 @@
+import { assertHistory, messageParts } from './messageEdit';
+import type { Edit, EditControls } from './components/UserBubble';
 import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
 import { asyncPrompts, formatAnswers } from './asyncPrompts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -218,6 +220,11 @@ export function App() {
             return false;
           }),
         );
+        return;
+      }
+
+      if (m === 'thread/reverted' && p.threadId && clientRef.current) {
+        void loadThreadHistory(clientRef.current, p.threadId);
         return;
       }
 
@@ -455,11 +462,16 @@ export function App() {
     }
   };
 
-  const handleSend = async (text: string, attachments: UploadedAttachment[]) => {
+  const [edits, setEdits] = useState<Record<string, Edit | undefined>>({});
+  const edit = activeThreadId ? edits[activeThreadId] : undefined;
+  const setEdit = (next?: Edit) => {
+    if (activeThreadId) setEdits(prev => ({ ...prev, [activeThreadId]: next }));
+  };
+  const handleSend = async (text: string, attachments: UploadedAttachment[], replacement?: UserInputPart[]) => {
     const client = clientRef.current;
     if (!client || !activeThreadId) return;
 
-    const input: UserInputPart[] = [];
+    const input: UserInputPart[] = replacement || [];
     const fileNotes: string[] = [];
     for (const att of attachments) {
       if (att.isImage) {
@@ -474,7 +486,7 @@ export function App() {
     }
 
     const id = 'local-' + ++draftId.current;
-    const current = activeTurns.find(t => t.status === 'inProgress');
+    const current = replacement ? undefined : activeTurns.find(t => t.status === 'inProgress');
     const draft: LocalDraft = {
       threadId: activeThreadId, turnId: current?.id,
       item: { id, type: 'userMessage', content: input },
@@ -493,7 +505,7 @@ export function App() {
         return;
       }
 
-      if (activeThread?.status?.type === 'notLoaded') {
+      if (!replacement && activeThread?.status?.type === 'notLoaded') {
         await client.rpc('thread/resume', {
           threadId: activeThreadId,
           persistExtendedHistory: true,
@@ -582,6 +594,62 @@ export function App() {
   };
 
   const effectiveConnected = wsOpen && status.connected;
+  const editDisabled = !effectiveConnected || isTurnActive || activeThread?.status?.type === 'active' ||
+    pending.some(d => d.threadId === activeThreadId);
+  const controls: EditControls = {
+    draft: edit?.threadId === activeThreadId ? edit : undefined,
+    disabled: editDisabled || !!edit?.busy,
+    begin(item, turn) {
+      if (!activeThreadId || editDisabled) return;
+      setEdit({ threadId: activeThreadId, item, index: activeTurns.indexOf(turn), turns: activeTurns,
+        value: messageParts(item).text });
+    },
+    change: setEdit,
+    async submit() {
+      const client = clientRef.current;
+      if (!client || !edit || edit.threadId !== activeThreadId || edit.busy || editDisabled) return;
+      const { threadId, turns, index, item, value } = edit;
+      const prefix = turns.slice(0, index);
+      let rolledBack = edit.rolledBack;
+      setEdit({ ...edit, busy: true, error: undefined });
+      try {
+        const read = async () => {
+          const { thread } = await client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: true });
+          if (thread.id !== threadId || thread.status?.type === 'active' || activeThreadRef.current !== threadId)
+            throw new Error('会话已切换或正在运行，请重新检查。');
+          assertHistory(rolledBack ? prefix : turns, thread.turns);
+          return thread;
+        };
+        const latest = await read();
+        if (latest.status?.type === 'notLoaded') {
+          await client.rpc('thread/resume', { threadId, persistExtendedHistory: true });
+          await read();
+        }
+        if (!rolledBack) {
+          try {
+            await client.rpc('thread/revert', { threadId, beforeTurnId: turns[index].id });
+          } catch (error) {
+            // Only an explicit protocol rejection permits a second destructive request.
+            if (!(error instanceof Error) || !/unknown variant .thread\/revert.|method not found/i.test(error.message)) throw error;
+            await read();
+            await client.rpc('thread/rollback', { threadId, numTurns: turns.length - index });
+          }
+          rolledBack = true;
+          historyReads.current.delete(threadId);
+          const retained = await read();
+          setTurnsByThread(prev => ({ ...prev, [threadId]: retained.turns! }));
+          setEdit({ ...edit, busy: true, rolledBack });
+        }
+        setTurnsByThread(prev => ({ ...prev, [threadId]: prefix }));
+        await handleSend('', [], messageParts(item).input(value));
+        setEdit(undefined);
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        setEdit({ ...edit, rolledBack, busy: false, error: (rolledBack ? '已回退，重试只会重新发送。' : '') + detail });
+      }
+    },
+  };
+
 
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const asyncRequests = useMemo(() => Object.entries(turnsByThread).flatMap(
@@ -734,6 +802,7 @@ export function App() {
           key={activeThreadId}
           sendSequence={sent.threadId === activeThreadId ? sent.sequence : 0}
           turns={activeTurns}
+          controls={controls}
           pending={pending.filter(d => d.threadId === activeThreadId).map(d => d.item)}
           livePlan={activeThreadId ? livePlanByThread[activeThreadId] : undefined}
         />
@@ -755,7 +824,7 @@ export function App() {
         )}
 
         <Composer
-          disabled={!effectiveConnected || !activeThreadId}
+          disabled={!effectiveConnected || !activeThreadId || !!controls.draft}
           isTurnActive={isTurnActive}
           models={models}
           selectedModel={selectedModel}
