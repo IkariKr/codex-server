@@ -63,14 +63,15 @@ export function Composer({
     const trimmed = text.trim();
     if ((!trimmed && attachments.length === 0) || inputDisabled || sending || incomplete) return;
     setSending(true);
+    setText('');
     setErrorText(null);
     const currentAttachments = attachments;
     try {
       await onSend(trimmed, currentAttachments.map(item => item.uploaded!));
       currentAttachments.forEach(releasePreview);
-      setText('');
       setAttachments([]);
     } catch (err) {
+      setText(text);
       setErrorText(err instanceof Error ? err.message : 'Failed to send message');
     } finally {
       setSending(false);

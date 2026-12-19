@@ -1,3 +1,4 @@
+import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
 import { asyncPrompts, formatAnswers } from './asyncPrompts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LogOut, Menu, Wifi, WifiOff } from 'lucide-react';
@@ -19,42 +20,6 @@ import type {
   UserInputPart,
 } from './types';
 import { folderLabel } from './utils/markdown';
-
-function upsertTurnItem(turns: TurnRecord[], turnId: string, item: ThreadItem): TurnRecord[] {
-  return turns.map((t) => {
-    if (t.id !== turnId) return t;
-    const idx = t.items.findIndex((i) => i.id === item.id);
-    const nextItems = [...t.items];
-    if (idx >= 0) {
-      nextItems[idx] = { ...nextItems[idx], ...item };
-    } else {
-      nextItems.push(item);
-    }
-    return { ...t, items: nextItems };
-  });
-}
-
-function appendItemDelta(
-  turns: TurnRecord[],
-  turnId: string,
-  itemId: string,
-  field: 'text' | 'aggregatedOutput',
-  delta: string,
-  fallbackType: string,
-): TurnRecord[] {
-  return turns.map((t) => {
-    if (t.id !== turnId) return t;
-    const idx = t.items.findIndex((i) => i.id === itemId);
-    const nextItems = [...t.items];
-    if (idx >= 0) {
-      const prev = nextItems[idx];
-      nextItems[idx] = { ...prev, [field]: `${prev[field] || ''}${delta}` };
-    } else {
-      nextItems.push({ id: itemId, type: fallbackType, [field]: delta });
-    }
-    return { ...t, items: nextItems };
-  });
-}
 
 export function App() {
   const [authState, setAuthState] = useState<'loading' | 'login' | 'ready'>('loading');
@@ -82,6 +47,16 @@ export function App() {
   const [threadsCursor, setThreadsCursor] = useState<string | null>(null);
   const [archivedCursor, setArchivedCursor] = useState<string | null>(null);
 
+  const draftId = useRef(0);
+  const [drafts, setDrafts] = useState<LocalDraft[]>([]);
+  const pending = useMemo(() => remainingDrafts(drafts, turnsByThread), [drafts, turnsByThread]);
+  useEffect(() => {
+    if (pending.length !== drafts.length) {
+      setDrafts(current => current === drafts ? pending : current);
+    }
+  }, [pending, drafts]);
+  const [sent, setSent] = useState({ threadId: '', sequence: 0 });
+  const historyReads = useRef(new Map<string, { changed: boolean }>());
   const clientRef = useRef<CodexWSClient | null>(null);
   const activeThreadRef = useRef<string | null>(null);
   activeThreadRef.current = activeThreadId;
@@ -149,18 +124,33 @@ export function App() {
   }, []);
 
   const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string) => {
+    const token = { changed: false };
     try {
+      historyReads.current.set(threadId, token);
       const res = await client.rpc<{ thread: ThreadSummary }>('thread/read', {
         threadId,
         includeTurns: true,
       });
+      if (historyReads.current.get(threadId) !== token || client !== clientRef.current) return;
       if (res?.thread) {
         const loadedTurns = res.thread.turns || [];
+        if (token.changed) {
+          // Keep live items, but still hydrate older history on first open.
+          setTurnsByThread(prev => {
+            const live = prev[threadId] || [];
+            const ids = new Set(live.map(t => t.id));
+            const older = loadedTurns.filter(t => !ids.has(t.id));
+            return older.length ? { ...prev, [threadId]: [...older, ...live] } : prev;
+          });
+          return;
+        }
         setTurnsByThread((prev) => ({ ...prev, [threadId]: loadedTurns }));
         setThreads((prev) => prev.map((t) => (t.id === threadId ? { ...t, ...res.thread } : t)));
       }
     } catch {
       // Ignore transient read errors.
+    } finally {
+      if (historyReads.current.get(threadId) === token) historyReads.current.delete(threadId);
     }
   }, []);
 
@@ -254,12 +244,17 @@ export function App() {
         return;
       }
 
+      // A read started before a live update must not replace the newer timeline.
+      if (p.threadId && (m.startsWith('item/') || m === 'turn/started' || m === 'turn/completed')) {
+        const read = historyReads.current.get(p.threadId);
+        if (read) read.changed = true;
+      }
+
       if (m === 'turn/started' && p.threadId && p.turn) {
         const turn: TurnRecord = { ...p.turn, items: p.turn.items || [] };
         setTurnsByThread((prev) => {
           const cur = prev[p.threadId] || [];
-          if (cur.some((x) => x.id === turn.id)) return prev;
-          return { ...prev, [p.threadId]: [...cur, turn] };
+          return { ...prev, [p.threadId]: ensureTurn(cur, turn.id, turn) };
         });
         return;
       }
@@ -269,7 +264,7 @@ export function App() {
           const cur = prev[p.threadId] || [];
           return {
             ...prev,
-            [p.threadId]: cur.map((x) =>
+            [p.threadId]: ensureTurn(cur, p.turn.id, p.turn).map((x) =>
               x.id === p.turn.id ? { ...x, status: p.turn.status, error: p.turn.error } : x,
             ),
           };
@@ -391,6 +386,17 @@ export function App() {
   const activeTurns = activeThreadId ? turnsByThread[activeThreadId] || [] : [];
   const isTurnActive = activeTurns.some((t) => t.status === 'inProgress');
 
+  // A shared app-server may accept a turn without streaming to this connection.
+  // Reconcile only a quiet running thread. Never replay the user's input.
+  useEffect(() => {
+    if (!activeThreadId || !isTurnActive || !wsOpen) return;
+    const timer = window.setInterval(() => {
+      const client = clientRef.current;
+      if (client && !historyReads.current.has(activeThreadId)) void loadThreadHistory(client, activeThreadId);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [activeThreadId, activeTurns, isTurnActive, wsOpen, loadThreadHistory]);
+
   const handleSelectThread = async (threadId: string) => {
     setActiveThreadId(threadId);
     if (clientRef.current) {
@@ -467,39 +473,62 @@ export function App() {
       input.push({ type: 'text', text: finalText, text_elements: [] });
     }
 
-    const runningTurn = activeTurns.find((t) => t.status === 'inProgress');
-    if (runningTurn) {
-      await client.rpc('turn/steer', {
-        threadId: activeThreadId,
-        expectedTurnId: runningTurn.id,
-        input,
-      });
-      return;
-    }
-
-    if (activeThread?.status?.type === 'notLoaded') {
-      await client.rpc('thread/resume', {
-        threadId: activeThreadId,
-        persistExtendedHistory: true,
-      });
-    }
-
-    const turnParams: Record<string, unknown> = {
-      threadId: activeThreadId,
-      input,
-      effort,
+    const id = 'local-' + ++draftId.current;
+    const current = activeTurns.find(t => t.status === 'inProgress');
+    const draft: LocalDraft = {
+      threadId: activeThreadId, turnId: current?.id,
+      item: { id, type: 'userMessage', content: input },
+      known: new Set(activeTurns.flatMap(t => t.items.filter(i => i.type === 'userMessage').map(i => i.id))),
     };
-    if (selectedModel) {
-      turnParams.model = selectedModel;
-    }
-    if (mode === 'plan' && selectedModel) {
-      turnParams.collaborationMode = {
-        mode: 'plan',
-        settings: { model: selectedModel, reasoning_effort: effort },
-      };
-    }
+    setDrafts(prev => [...prev, draft]);
+    setSent(prev => ({ threadId: activeThreadId, sequence: prev.sequence + 1 }));
+    try {
+      const runningTurn = current;
+      if (runningTurn) {
+        await client.rpc('turn/steer', {
+          threadId: activeThreadId,
+          expectedTurnId: runningTurn.id,
+          input,
+        });
+        return;
+      }
 
-    await client.rpc('turn/start', turnParams);
+      if (activeThread?.status?.type === 'notLoaded') {
+        await client.rpc('thread/resume', {
+          threadId: activeThreadId,
+          persistExtendedHistory: true,
+        });
+      }
+
+      const turnParams: Record<string, unknown> = {
+        threadId: activeThreadId,
+        input,
+        effort,
+      };
+      if (selectedModel) {
+        turnParams.model = selectedModel;
+      }
+      if (mode === 'plan' && selectedModel) {
+        turnParams.collaborationMode = {
+          mode: 'plan',
+          settings: { model: selectedModel, reasoning_effort: effort },
+        };
+      }
+
+      const { turn } = await client.rpc<{ turn: TurnRecord }>('turn/start', turnParams);
+      if (turn?.id) {
+        setDrafts(prev => prev.map(d => d.item.id === id ? { ...d, turnId: turn.id } : d));
+        const read = historyReads.current.get(activeThreadId);
+        if (read) read.changed = true;
+        setTurnsByThread(prev => ({
+          ...prev,
+          [activeThreadId]: ensureTurn(prev[activeThreadId] || [], turn.id, turn),
+        }));
+      }
+    } catch (error) {
+      setDrafts(prev => prev.filter(d => d.item.id !== id));
+      throw error;
+    }
   };
 
   const handleInterrupt = async () => {
@@ -702,7 +731,10 @@ export function App() {
         </header>
 
         <ChatView
+          key={activeThreadId}
+          sendSequence={sent.threadId === activeThreadId ? sent.sequence : 0}
           turns={activeTurns}
+          pending={pending.filter(d => d.threadId === activeThreadId).map(d => d.item)}
           livePlan={activeThreadId ? livePlanByThread[activeThreadId] : undefined}
         />
 

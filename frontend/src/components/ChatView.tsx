@@ -16,6 +16,8 @@ import { renderSafeMarkdown } from '../utils/markdown';
 
 interface Props {
   turns: TurnRecord[];
+  sendSequence: number;
+  pending: ThreadItem[];
   livePlan?: string;
 }
 
@@ -220,9 +222,13 @@ function renderItem(item: ThreadItem) {
   }
 }
 
-export function ChatView({ turns, livePlan }: Props) {
+export function ChatView({ turns, livePlan, sendSequence, pending }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickBottomRef = useRef(true);
+
+  useEffect(() => {
+    stickBottomRef.current = true;
+  }, [sendSequence]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
@@ -234,12 +240,12 @@ export function ChatView({ turns, livePlan }: Props) {
     const el = scrollRef.current;
     if (!el || !stickBottomRef.current) return;
     el.scrollTop = el.scrollHeight;
-  }, [turns, livePlan]);
+  }, [turns, livePlan, sendSequence]);
 
   return (
     <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
       <div className="mx-auto max-w-3xl space-y-5">
-        {turns.length === 0 && (
+        {turns.length === 0 && !pending.length && (
           <div className="py-16 text-center text-sm text-slate-500">
             Select a conversation or send a message to start a Codex turn.
           </div>
@@ -263,6 +269,13 @@ export function ChatView({ turns, livePlan }: Props) {
             {turn.status === 'interrupted' && (
               <div className="text-[11px] italic text-slate-500">Turn interrupted</div>
             )}
+          </div>
+        ))}
+
+        {pending.map(item => (
+          <div key={item.id} className="opacity-80">
+            {renderItem(item)}
+            <div className="mt-1 text-right text-xs text-slate-400" role="status">Sending...</div>
           </div>
         ))}
 
