@@ -35,6 +35,7 @@ function questionHasOptions(q: ToolRequestUserInputQuestion): boolean {
 }
 
 export function UserInputPrompt({ request, queueCount, onRespond }: Props) {
+  const isPlan = request.method === 'planImplementation';
   const questions = useMemo(() => parseQuestions(request.params || {}), [request.params]);
 
   const [stepIndex, setStepIndex] = useState(0);
@@ -243,7 +244,7 @@ export function UserInputPrompt({ request, queueCount, onRespond }: Props) {
 
   if (questions.length === 0) {
     return (
-      <div className="border-t border-slate-800/80 bg-[#0d131f] px-3 pt-2.5 sm:px-6">
+      <div className={`border-t border-slate-800/80 bg-[#0d131f] px-3 pt-2.5 sm:px-6 ${isPlan ? 'max-h-[45dvh] shrink-0 overflow-y-auto' : ''}`}>
         <div className="mx-auto max-w-3xl rounded-2xl border border-sky-500/35 bg-[#101827] p-3.5 shadow-lg">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sky-400">
@@ -270,7 +271,7 @@ export function UserInputPrompt({ request, queueCount, onRespond }: Props) {
   }
 
   return (
-    <div className="border-t border-slate-800/80 bg-[#0d131f] px-3 pt-2.5 sm:px-6">
+    <div className={`border-t border-slate-800/80 bg-[#0d131f] px-3 pt-2.5 sm:px-6 ${isPlan ? 'max-h-[45dvh] shrink-0 overflow-y-auto' : ''}`}>
       <div className="mx-auto max-w-3xl rounded-2xl border border-sky-500/35 bg-[#101827] shadow-lg">
         {/* Header bar */}
         <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 px-3.5 py-2.5">
@@ -424,7 +425,7 @@ export function UserInputPrompt({ request, queueCount, onRespond }: Props) {
               className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-50"
             >
               <SkipForward className="h-3.5 w-3.5" />
-              <span>Skip</span>
+              <span>{isPlan ? '跳过' : 'Skip'}</span>
             </button>
             <span className="hidden text-[10px] text-slate-500 sm:inline">
               {hasOptions ? 'Keys 1-9 · Enter · Esc' : 'Enter · Esc'}
@@ -473,7 +474,7 @@ export function UserInputPrompt({ request, queueCount, onRespond }: Props) {
                 onClick={() => void submit(false)}
                 className="inline-flex items-center gap-1 rounded-xl bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <span>{submitting ? 'Submitting...' : 'Submit'}</span>
+                <span>{isPlan ? (submitting ? '提交中...' : '确认') : (submitting ? 'Submitting...' : 'Submit')}</span>
                 {!submitting && <CornerDownLeft className="h-3 w-3" />}
               </button>
             )}

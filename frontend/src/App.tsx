@@ -1,3 +1,4 @@
+import { collaboration, completedPlan, mergeFinalItems, planRequest, implementOption } from './planMode';
 import { mergeThreads } from './threadList';
 import { assertHistory, messageParts } from './messageEdit';
 import type { Edit, EditControls } from './components/UserBubble';
@@ -43,7 +44,12 @@ export function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [selectedModel, setSelectedModel] = useState('');
   const [effort, setEffort] = useState('high');
-  const [mode, setMode] = useState<'default' | 'plan'>('default');
+  const [modes, setModes] = useState<Record<string, 'default' | 'plan'>>({});
+  const mode = modes[activeThreadId || ''] || 'default';
+  const setMode = (next: 'default' | 'plan') => {
+    if (activeThreadId) setModes(prev => ({ ...prev, [activeThreadId]: next }));
+  };
+  const [planTurns, setPlanTurns] = useState<Record<string, string>>({});
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
@@ -272,7 +278,7 @@ export function App() {
           return {
             ...prev,
             [p.threadId]: ensureTurn(cur, p.turn.id, p.turn).map((x) =>
-              x.id === p.turn.id ? { ...x, ...p.turn, items: x.items.length ? x.items : (p.turn.items || []) } : x,
+              x.id === p.turn.id ? { ...x, ...p.turn, items: mergeFinalItems(x.items, p.turn.items) } : x,
             ),
           };
         });
@@ -294,7 +300,7 @@ export function App() {
         return;
       }
 
-      if (m === 'item/agentMessage/delta' && p.threadId && p.turnId && p.itemId) {
+      if ((m === 'item/agentMessage/delta' || m === 'item/plan/delta') && p.threadId && p.turnId && p.itemId) {
         setTurnsByThread((prev) => ({
           ...prev,
           [p.threadId]: appendItemDelta(
@@ -303,7 +309,7 @@ export function App() {
             p.itemId,
             'text',
             String(p.delta || ''),
-            'agentMessage',
+            m === 'item/plan/delta' ? 'plan' : 'agentMessage',
           ),
         }));
         return;
@@ -353,7 +359,7 @@ export function App() {
         const steps = Array.isArray(p.plan)
           ? p.plan.map((s: any) => `- [${s.status}] ${s.step}`).join('\n')
           : '';
-        const text = [p.explanation, steps].filter(Boolean).join('\n');
+        const text = [p.explanation, steps].filter(Boolean).join('\n\n');
         setLivePlanByThread((prev) => ({ ...prev, [p.threadId]: text }));
       }
     },
@@ -467,7 +473,7 @@ export function App() {
   const setEdit = (next?: Edit) => {
     if (activeThreadId) setEdits(prev => ({ ...prev, [activeThreadId]: next }));
   };
-  const handleSend = async (text: string, attachments: UploadedAttachment[], replacement?: UserInputPart[]) => {
+  const handleSend = async (text: string, attachments: UploadedAttachment[], replacement?: UserInputPart[], sendMode = mode) => {
     const client = clientRef.current;
     if (!client || !activeThreadId) return;
 
@@ -520,15 +526,11 @@ export function App() {
       if (selectedModel) {
         turnParams.model = selectedModel;
       }
-      if (mode === 'plan' && selectedModel) {
-        turnParams.collaborationMode = {
-          mode: 'plan',
-          settings: { model: selectedModel, reasoning_effort: effort },
-        };
-      }
+      if (selectedModel) turnParams.collaborationMode = collaboration(sendMode, selectedModel, effort);
 
       const { turn } = await client.rpc<{ turn: TurnRecord }>('turn/start', turnParams);
       if (turn?.id) {
+        setPlanTurns(prev => ({ ...prev, [activeThreadId]: sendMode === 'plan' ? turn.id : '' }));
         setDrafts(prev => prev.map(d => d.item.id === id ? { ...d, turnId: turn.id } : d));
         const read = historyReads.current.get(activeThreadId);
         if (read) read.changed = true;
@@ -649,9 +651,14 @@ export function App() {
   const asyncRequests = useMemo(() => Object.entries(turnsByThread).flatMap(
     ([tid, turns]) => asyncPrompts(tid, turns, dismissed),
   ), [turnsByThread, dismissed]);
+  const implementing = useRef(new Set<string>());
+  const planRequests = useMemo(() => Object.entries(planTurns).flatMap(([tid, turnId]) => {
+    const content = turnId && completedPlan(turnsByThread[tid] || [], turnId);
+    return content ? [planRequest(tid, turnId, content)] : [];
+  }), [planTurns, turnsByThread]);
   const userInputRequests = useMemo<PendingServerRequest[]>(
-    () => [...pendingRequests.filter((r) => r.method === 'item/tool/requestUserInput'), ...asyncRequests],
-    [pendingRequests, asyncRequests],
+    () => [...pendingRequests.filter((r) => r.method === 'item/tool/requestUserInput'), ...asyncRequests, ...planRequests],
+    [pendingRequests, asyncRequests, planRequests],
   );
   const modalRequests = useMemo(
     () => pendingRequests.filter((r) => r.method !== 'item/tool/requestUserInput'),
@@ -697,9 +704,12 @@ export function App() {
     return count;
   }, [userInputRequests, activeThreadId]);
 
+  const decision = planRequests.find(r => r === activeUserInputRequests[0]);
+  const showPrompt = activeUserInputRequests.length > 0 &&
+    (!decision || (!isTurnActive && !controls.draft && !modalRequests.length));
   const asyncPrompt = asyncRequests.find(r => r === activeUserInputRequests[0]);
   const composerBlockedReason =
-    !asyncPrompt && activeUserInputRequests.length > 0 ? 'Answer the question above (or skip) to continue...' : undefined;
+    !asyncPrompt && showPrompt ? 'Answer the question above (or skip) to continue...' : undefined;
 
   if (authState === 'loading') {
     return (
@@ -801,11 +811,43 @@ export function App() {
           livePlan={activeThreadId ? livePlanByThread[activeThreadId] : undefined}
         />
 
-        {activeUserInputRequests.length > 0 && (
+        {showPrompt && (
           <UserInputPrompt
+            key={activeUserInputRequests[0].key}
             request={activeUserInputRequests[0]}
             queueCount={activeUserInputRequests.length}
             onRespond={async (id, result, epoch) => {
+              if (decision && activeThreadId) {
+                const { turnId: planTurn, planContent: plan } = decision.params;
+                if (implementing.current.has(decision.key)) return;
+                if (result.answers.implementation?.answers[0] !== implementOption) {
+                  setMode('plan');
+                  setPlanTurns(prev => ({ ...prev, [activeThreadId]: '' }));
+                  return;
+                }
+                implementing.current.add(decision.key);
+                try {
+                  const client = clientRef.current;
+                  if (!client || !effectiveConnected || !selectedModel) throw new Error('连接或模型不可用，请检查后再试。');
+                  const { thread } = await client.rpc<{ thread: ThreadSummary }>('thread/read', {
+                    threadId: activeThreadId, includeTurns: true,
+                  });
+                  if (activeThreadRef.current !== activeThreadId || thread.id !== activeThreadId ||
+                      completedPlan(thread.turns || [], planTurn) !== plan) {
+                    throw new Error('计划已变化，请重新查看会话。');
+                  }
+                  setMode('default');
+                  try {
+                    await handleSend('PLEASE IMPLEMENT THIS PLAN:\n' + plan, [], undefined, 'default');
+                  } catch {
+                    await loadThreadHistory(client, activeThreadId);
+                    throw new Error('未收到发送确认，请先检查会话记录，避免重复实施。');
+                  }
+                } finally {
+                  implementing.current.delete(decision.key);
+                }
+                return;
+              }
               if (!asyncPrompt) return handleApprovalRespond(id, result, epoch);
               const text = formatAnswers(asyncPrompt.params.questions, result);
               if (text) {
