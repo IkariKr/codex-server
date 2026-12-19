@@ -63,3 +63,52 @@
   color: #38bdf8;
   text-decoration: underline;
 }
+
+.prose-codex {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.prose-codex :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.15em 0 .45em;
+  font-weight: 650;
+  line-height: 1.4;
+  color: #f1f5f9;
+}
+.prose-codex h1 { font-size: 1.45em; }
+.prose-codex h2 { font-size: 1.28em; }
+.prose-codex h3 { font-size: 1.14em; }
+.prose-codex h4 { font-size: 1.05em; }
+.prose-codex h5 { font-size: 1em; }
+.prose-codex h6 { font-size: .95em; color: #94a3b8; }
+.prose-codex li + li { margin-top: .25em; }
+.prose-codex ul ul { list-style-type: circle; }
+.prose-codex li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.2em; }
+.prose-codex input[type=checkbox] { margin-right: .3em; accent-color: #38bdf8; }
+.prose-codex blockquote {
+  margin: .75em 0;
+  padding: .35em .9em;
+  border-left: 3px solid #38bdf8;
+  background: #38bdf80c;
+  color: #cbd5e1;
+}
+.prose-codex hr { margin: 1.2em 0; border-color: #334155; }
+.prose-codex table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: .8em 0;
+  font-size: .95em;
+  border-collapse: collapse;
+}
+.prose-codex :is(td, th) {
+  border: 1px solid #334155;
+  padding: .45em .75em;
+  min-width: 6em;
+  vertical-align: top;
+}
+.prose-codex th { background: #1e293b; font-weight: 600; }
+.prose-codex pre { white-space: pre; overflow-wrap: normal; }
+.prose-codex pre code { font-size: inherit; }
+.prose-codex > :first-child { margin-top: 0; }
+.prose-codex > :last-child { margin-bottom: 0; }

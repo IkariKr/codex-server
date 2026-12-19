@@ -1,3 +1,4 @@
+import { copyText } from '../utils/clipboard';
 import { UserBubble, InlineEdit, type EditControls } from './UserBubble';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -25,24 +26,26 @@ interface Props {
 }
 
 function CopyBtn({ text }: { text: string }) {
+  const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
       onClick={async () => {
         try {
-          await navigator.clipboard.writeText(text);
+          await copyText(text);
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         } catch {
-          // Ignore clipboard errors in non-HTTPS contexts if blocked.
+          setFailed(true);
+          setTimeout(() => setFailed(false), 1500);
         }
       }}
       title="Copy"
       className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-100"
     >
       {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-      <span>{copied ? 'Copied' : 'Copy'}</span>
+      <span>{failed ? 'Copy failed' : copied ? 'Copied' : 'Copy'}</span>
     </button>
   );
 }
@@ -193,7 +196,8 @@ function renderItem(item: ThreadItem) {
       return (
         <div key={item.id} className="my-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
           <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-sky-300">Plan</div>
-          <div className="prose-codex text-xs text-slate-100" dangerouslySetInnerHTML={{ __html: html }} />
+          <div className="prose-codex text-sm leading-relaxed text-slate-100" dangerouslySetInnerHTML={{ __html: html }} />
+          {item.text && <CopyBtn text={item.text} />}
         </div>
       );
     }
@@ -304,7 +308,8 @@ export function ChatView({ turns, livePlan, sendSequence, pending, controls }: P
         {livePlan && (
           <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 p-3 text-xs text-slate-200">
             <div className="mb-1 font-semibold text-sky-300">Active Plan</div>
-            <pre className="whitespace-pre-wrap font-sans">{livePlan}</pre>
+            <div className="prose-codex text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: renderSafeMarkdown(livePlan) }} />
+            <CopyBtn text={livePlan} />
           </div>
         )}
 
