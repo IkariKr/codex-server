@@ -1,3 +1,4 @@
+import { hydrateLive, reconcileTurns } from './threadSync';
 import { collaboration, completedPlan, mergeFinalItems, planRequest, implementOption } from './planMode';
 import { mergeThreads } from './threadList';
 import { assertHistory, messageParts } from './messageEdit';
@@ -65,6 +66,8 @@ export function App() {
     }
   }, [pending, drafts]);
   const [sent, setSent] = useState({ threadId: '', sequence: 0 });
+  const archivedRef = useRef(archivedThreads);
+  archivedRef.current = archivedThreads;
   const historyReads = useRef(new Map<string, { changed: boolean }>());
   const clientRef = useRef<CodexWSClient | null>(null);
   const activeThreadRef = useRef<string | null>(null);
@@ -133,25 +136,25 @@ export function App() {
     }
   }, []);
 
-  const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string) => {
+  const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string, subscribe = false) => {
     const token = { changed: false };
     try {
       historyReads.current.set(threadId, token);
-      const res = await client.rpc<{ thread: ThreadSummary }>('thread/read', {
-        threadId,
-        includeTurns: true,
-      });
+      // Resume joins the app-server event stream. The Hub is shared by
+      // multiple phones, so a tab must never unsubscribe another viewer.
+      const read = () => client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: true });
+      const res = subscribe && !archivedRef.current.some(t => t.id === threadId)
+        ? await client.rpc<{ thread: ThreadSummary }>('thread/resume', { threadId }, 12000)
+            .then(r => Array.isArray(r?.thread?.turns) ? r : read(), read)
+        : await read();
       if (historyReads.current.get(threadId) !== token || client !== clientRef.current) return;
       if (res?.thread) {
         const loadedTurns = res.thread.turns || [];
         if (token.changed) {
           // Keep live items, but still hydrate older history on first open.
-          setTurnsByThread(prev => {
-            const live = prev[threadId] || [];
-            const ids = new Set(live.map(t => t.id));
-            const older = loadedTurns.filter(t => !ids.has(t.id));
-            return older.length ? { ...prev, [threadId]: [...older, ...live] } : prev;
-          });
+          setTurnsByThread(prev => ({
+            ...prev, [threadId]: hydrateLive(loadedTurns, prev[threadId] || []),
+          }));
           return;
         }
         setTurnsByThread((prev) => ({ ...prev, [threadId]: loadedTurns }));
@@ -181,7 +184,7 @@ export function App() {
           }
           void loadThreadsAndModels(clientRef.current);
           if (activeThreadRef.current) {
-            void loadThreadHistory(clientRef.current, activeThreadRef.current);
+            void loadThreadHistory(clientRef.current, activeThreadRef.current, true);
           }
         }
         return;
@@ -381,11 +384,8 @@ export function App() {
     const unsub = client.onEnvelope(handleEnvelope);
     const unsubConn = client.onConnectionChange((open) => {
       setWsOpen(open);
-      if (open) {
-        if (activeThreadRef.current) {
-          void loadThreadHistory(client, activeThreadRef.current);
-        }
-      } else if (authEnabledRef.current) {
+      if (!open) wasUpstreamConnectedRef.current = false;
+      if (!open && authEnabledRef.current) {
         void refreshAuth();
       }
     });
@@ -407,21 +407,10 @@ export function App() {
   const activeTurns = activeThreadId ? turnsByThread[activeThreadId] || [] : [];
   const isTurnActive = activeTurns.some((t) => t.status === 'inProgress');
 
-  // A shared app-server may accept a turn without streaming to this connection.
-  // Reconcile only a quiet running thread. Never replay the user's input.
-  useEffect(() => {
-    if (!activeThreadId || !isTurnActive || !wsOpen) return;
-    const timer = window.setInterval(() => {
-      const client = clientRef.current;
-      if (client && !historyReads.current.has(activeThreadId)) void loadThreadHistory(client, activeThreadId);
-    }, 6000);
-    return () => window.clearInterval(timer);
-  }, [activeThreadId, activeTurns, isTurnActive, wsOpen, loadThreadHistory]);
-
   const handleSelectThread = async (threadId: string) => {
     setActiveThreadId(threadId);
     if (clientRef.current) {
-      await loadThreadHistory(clientRef.current, threadId);
+      await loadThreadHistory(clientRef.current, threadId, true);
     }
   };
 
@@ -599,6 +588,74 @@ export function App() {
   };
 
   const effectiveConnected = wsOpen && status.connected;
+  // Events are primary. Repair quiet gaps without replaying input.
+  const blocked = !!edit?.busy || pending.some(d => d.threadId === activeThreadId);
+  const timeline = activeThreadId ? turnsByThread[activeThreadId] : undefined;
+  useEffect(() => {
+    const client = clientRef.current;
+    if (!client || !effectiveConnected || !activeThreadId || blocked) return;
+    const threadId = activeThreadId;
+    let disposed = false;
+    const sync = async () => {
+      if (document.hidden || historyReads.current.has(threadId)) return;
+      const token = { changed: false };
+      historyReads.current.set(threadId, token);
+      try {
+        const updated = timeline && await reconcileTurns(timeline, (itemsView, limit) =>
+          client.rpc('thread/turns/list', { threadId, itemsView, limit, sortDirection: 'desc' })
+        ).catch(() => null);
+        if (disposed || token.changed || historyReads.current.get(threadId) !== token || document.hidden) return;
+        if (!updated) {
+          await loadThreadHistory(client, threadId);
+        } else if (updated !== timeline) {
+          setTurnsByThread(prev => prev[threadId] === timeline ? { ...prev, [threadId]: updated } : prev);
+          const latest = updated[updated.length - 1];
+          const time = latest?.completedAt || latest?.startedAt;
+          if (time) setThreads(prev => prev.map(t => t.id === threadId ? { ...t, updatedAt: Math.max(time, t.updatedAt) } : t));
+        }
+      } finally {
+        if (historyReads.current.get(threadId) === token) historyReads.current.delete(threadId);
+      }
+    };
+    const resume = () => void sync();
+    const timer = window.setInterval(resume, 30000);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [activeThreadId, timeline, effectiveConnected, blocked, loadThreadHistory]);
+
+  useEffect(() => {
+    const client = clientRef.current;
+    if (!effectiveConnected || !client || (!sidebarOpen && activeThreadId)) return;
+    let disposed = false;
+    let busy = false;
+    const refreshRecent = async () => {
+      if (document.hidden || busy) return;
+      busy = true;
+      try {
+        const { data } = await client.rpc<{ data: ThreadSummary[] }>('thread/list', {
+          sortKey: 'updated_at', archived: false, limit: 10,
+        });
+        if (!disposed) setThreads(prev => mergeThreads(prev, data));
+      } catch {
+        // Keep the current list on transient disconnects.
+      } finally {
+        busy = false;
+      }
+    };
+    void refreshRecent();
+    const timer = window.setInterval(refreshRecent, 30000);
+    document.addEventListener('visibilitychange', refreshRecent);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshRecent);
+    };
+  }, [sidebarOpen, activeThreadId, effectiveConnected]);
+
   const editDisabled = !effectiveConnected || isTurnActive || activeThread?.status?.type === 'active' ||
     pending.some(d => d.threadId === activeThreadId);
   const controls: EditControls = {
