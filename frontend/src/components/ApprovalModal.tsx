@@ -1,19 +1,11 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, FileEdit, HelpCircle, ShieldAlert, X } from 'lucide-react';
+import { AlertTriangle, Check, FileEdit, ShieldAlert, X } from 'lucide-react';
 import type { RPCError } from '../api/client';
 import type { PendingServerRequest } from '../types';
 
 interface Props {
   request: PendingServerRequest | null;
   onRespond: (id: unknown, result: unknown, epoch?: number, rpcError?: RPCError) => Promise<void>;
-}
-
-interface QuestionItem {
-  id: string;
-  header?: string;
-  question: string;
-  isOther?: boolean;
-  options?: Array<{ label: string; description?: string }>;
 }
 
 function formatCommandParam(cmd: unknown): string {
@@ -23,12 +15,10 @@ function formatCommandParam(cmd: unknown): string {
 }
 
 export function ApprovalModal({ request, onRespond }: Props) {
-  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
-    setAnswers({});
     setSubmitting(false);
     setErrorText(null);
   }, [request?.key, request?.epoch]);
@@ -49,95 +39,6 @@ export function ApprovalModal({ request, onRespond }: Props) {
       setSubmitting(false);
     }
   };
-
-  if (request.method === 'item/tool/requestUserInput') {
-    const questions = Array.isArray(p.questions) ? (p.questions as QuestionItem[]) : [];
-    const submitQuestions = async () => {
-      if (submitting) return;
-      const formatted: Record<string, { answers: string[] }> = {};
-      for (const q of questions) {
-        const val = (answers[q.id] || '').trim();
-        formatted[q.id] = { answers: val ? [val] : [] };
-      }
-      setSubmitting(true);
-      setErrorText(null);
-      try {
-        await onRespond(request.id, { answers: formatted }, request.epoch);
-        setAnswers({});
-      } catch (err) {
-        setErrorText(err instanceof Error ? err.message : 'Failed to submit answer');
-      } finally {
-        setSubmitting(false);
-      }
-    };
-
-    return (
-      <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center">
-        <div className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
-          <div className="mb-3 flex items-center gap-2.5 text-sky-400">
-            <HelpCircle className="h-5 w-5 shrink-0" />
-            <h2 className="text-base font-semibold text-slate-100">Codex Needs Input</h2>
-          </div>
-          {errorText && (
-            <div className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-              {errorText}
-            </div>
-          )}
-          <div className="space-y-4">
-            {questions.map((q) => (
-              <div key={q.id} className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-                {q.header && (
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">{q.header}</div>
-                )}
-                <p className="text-sm text-slate-100">{q.question}</p>
-                {Array.isArray(q.options) && q.options.length > 0 && (
-                  <div className="space-y-1.5">
-                    {q.options.map((opt) => {
-                      const selected = answers[q.id] === opt.label;
-                      return (
-                        <button
-                          key={opt.label}
-                          type="button"
-                          disabled={submitting}
-                          onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: opt.label }))}
-                          className={`w-full rounded-lg border px-3 py-2 text-left text-xs transition ${
-                            selected
-                              ? 'border-sky-500 bg-sky-500/15 text-sky-200'
-                              : 'border-slate-700 bg-slate-950/60 text-slate-300 hover:border-slate-600'
-                          }`}
-                        >
-                          <div className="font-medium">{opt.label}</div>
-                          {opt.description && <div className="mt-0.5 text-[11px] text-slate-400">{opt.description}</div>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                <input
-                  type="text"
-                  disabled={submitting}
-                  value={answers[q.id] || ''}
-                  onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
-                  placeholder="Or type a custom answer..."
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
-                />
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void submitQuestions()}
-              className="rounded-xl bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-            >
-              {submitting ? 'Submitting...' : 'Submit Answer'}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   const isFileChange =
     request.method === 'item/fileChange/requestApproval' || request.method === 'applyPatchApproval';

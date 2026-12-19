@@ -11,6 +11,8 @@ interface Props {
   loading: boolean;
   hasMoreThreads?: boolean;
   hasMoreArchived?: boolean;
+  waitingUserInputThreadIds?: Set<string>;
+  waitingApprovalThreadIds?: Set<string>;
   onClose: () => void;
   onRefresh: () => void;
   onLoadMore?: (archived: boolean) => void;
@@ -28,6 +30,8 @@ export function Sidebar({
   loading,
   hasMoreThreads,
   hasMoreArchived,
+  waitingUserInputThreadIds,
+  waitingApprovalThreadIds,
   onClose,
   onRefresh,
   onLoadMore,
@@ -158,6 +162,16 @@ export function Sidebar({
 
           {grouped.map(([dir, items]) => {
             const isCollapsed = Boolean(collapsedDirs[dir]);
+            const dirWaitingInput = items.some(
+              (t) =>
+                Boolean(waitingUserInputThreadIds?.has(t.id)) ||
+                (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnUserInput'))),
+            );
+            const dirWaitingApproval = items.some(
+              (t) =>
+                Boolean(waitingApprovalThreadIds?.has(t.id)) ||
+                (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnApproval'))),
+            );
             return (
               <div key={dir} className="mb-2">
                 <div className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-800/50">
@@ -175,6 +189,18 @@ export function Sidebar({
                     <Folder className="h-3.5 w-3.5 shrink-0 text-sky-400/80" />
                     <span className="truncate text-xs font-medium text-slate-200">{folderLabel(dir)}</span>
                     <span className="shrink-0 text-[10px] text-slate-500">{items.length}</span>
+                    {isCollapsed && dirWaitingInput && (
+                      <span
+                        title="Contains thread waiting for input"
+                        className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400"
+                      />
+                    )}
+                    {isCollapsed && !dirWaitingInput && dirWaitingApproval && (
+                      <span
+                        title="Contains thread waiting for approval"
+                        className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+                      />
+                    )}
                   </button>
                   {!showArchived && (
                     <button
@@ -195,6 +221,12 @@ export function Sidebar({
                   <div className="mt-0.5 space-y-0.5 pl-3">
                     {items.map((t) => {
                       const active = t.id === activeThreadId;
+                      const waitingInput =
+                        Boolean(waitingUserInputThreadIds?.has(t.id)) ||
+                        (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnUserInput')));
+                      const waitingApproval =
+                        Boolean(waitingApprovalThreadIds?.has(t.id)) ||
+                        (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnApproval')));
                       const isRunning = t.status?.type === 'active';
                       const label = (t.name || t.preview || 'New Thread').replace(/\s+/g, ' ').trim();
                       return (
@@ -214,10 +246,27 @@ export function Sidebar({
                             }}
                             className="flex min-w-0 flex-1 items-center gap-2 text-left"
                           >
-                            {isRunning && (
-                              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+                            {waitingInput ? (
+                              <span
+                                title="Waiting for your input"
+                                className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400"
+                              />
+                            ) : waitingApproval ? (
+                              <span
+                                title="Waiting for approval"
+                                className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+                              />
+                            ) : (
+                              isRunning && (
+                                <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+                              )
                             )}
                             <span className="truncate text-xs">{label}</span>
+                            {waitingInput && (
+                              <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                                Input
+                              </span>
+                            )}
                           </button>
                           <span className="shrink-0 text-[10px] text-slate-500">
                             {formatRelativeTime(t.updatedAt)}

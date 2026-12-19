@@ -1,3 +1,4 @@
+import { asyncPrompts, formatAnswers } from './asyncPrompts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LogOut, Menu, Wifi, WifiOff } from 'lucide-react';
 import { CodexWSClient, getAuthStatus, logout, UnauthorizedError, type Envelope, type RPCError } from './api/client';
@@ -6,6 +7,7 @@ import { ChatView } from './components/ChatView';
 import { Composer } from './components/Composer';
 import { LoginScreen } from './components/LoginScreen';
 import { Sidebar } from './components/Sidebar';
+import { UserInputPrompt } from './components/UserInputPrompt';
 import type {
   ModelInfo,
   PendingServerRequest,
@@ -214,7 +216,18 @@ export function App() {
 
       if (m === 'serverRequest/resolved') {
         const idStr = JSON.stringify(p.requestId);
-        setPendingRequests((prev) => prev.filter((x) => JSON.stringify(x.id) !== idStr));
+        const resolvedThreadId = typeof p.threadId === 'string' && p.threadId ? p.threadId : null;
+        setPendingRequests((prev) =>
+          prev.filter((x) => {
+            if (JSON.stringify(x.id) !== idStr) return true;
+            const reqThreadId =
+              typeof x.params?.threadId === 'string' && x.params.threadId ? x.params.threadId : null;
+            if (resolvedThreadId && reqThreadId && reqThreadId !== resolvedThreadId) {
+              return true;
+            }
+            return false;
+          }),
+        );
         return;
       }
 
@@ -541,6 +554,62 @@ export function App() {
 
   const effectiveConnected = wsOpen && status.connected;
 
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const asyncRequests = useMemo(() => Object.entries(turnsByThread).flatMap(
+    ([tid, turns]) => asyncPrompts(tid, turns, dismissed),
+  ), [turnsByThread, dismissed]);
+  const userInputRequests = useMemo<PendingServerRequest[]>(
+    () => [...pendingRequests.filter((r) => r.method === 'item/tool/requestUserInput'), ...asyncRequests],
+    [pendingRequests, asyncRequests],
+  );
+  const modalRequests = useMemo(
+    () => pendingRequests.filter((r) => r.method !== 'item/tool/requestUserInput'),
+    [pendingRequests],
+  );
+
+  const requestThreadId = (r: PendingServerRequest): string | null =>
+    typeof r.params?.threadId === 'string' && r.params.threadId ? r.params.threadId : null;
+
+  const activeUserInputRequests = useMemo(
+    () =>
+      userInputRequests.filter((r) => {
+        const tid = requestThreadId(r);
+        return tid === activeThreadId || tid === null;
+      }),
+    [userInputRequests, activeThreadId],
+  );
+
+  const waitingUserInputThreadIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of userInputRequests) {
+      const tid = requestThreadId(r);
+      if (tid) set.add(tid);
+    }
+    return set;
+  }, [userInputRequests]);
+
+  const waitingApprovalThreadIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of modalRequests) {
+      const tid = requestThreadId(r);
+      if (tid) set.add(tid);
+    }
+    return set;
+  }, [modalRequests]);
+
+  const otherWaitingCount = useMemo(() => {
+    let count = 0;
+    for (const r of userInputRequests) {
+      const tid = requestThreadId(r);
+      if (tid && tid !== activeThreadId) count++;
+    }
+    return count;
+  }, [userInputRequests, activeThreadId]);
+
+  const asyncPrompt = asyncRequests.find(r => r === activeUserInputRequests[0]);
+  const composerBlockedReason =
+    !asyncPrompt && activeUserInputRequests.length > 0 ? 'Answer the question above (or skip) to continue...' : undefined;
+
   if (authState === 'loading') {
     return (
       <div className="flex h-full items-center justify-center text-sm text-slate-400">
@@ -563,6 +632,8 @@ export function App() {
         loading={loadingList}
         hasMoreThreads={Boolean(threadsCursor)}
         hasMoreArchived={Boolean(archivedCursor)}
+        waitingUserInputThreadIds={waitingUserInputThreadIds}
+        waitingApprovalThreadIds={waitingApprovalThreadIds}
         onClose={() => setSidebarOpen(false)}
         onRefresh={() => clientRef.current && void loadThreadsAndModels(clientRef.current)}
         onLoadMore={(arch) => void handleLoadMore(arch)}
@@ -578,9 +649,17 @@ export function App() {
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 lg:hidden"
+              className="relative rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 lg:hidden"
             >
               <Menu className="h-5 w-5" />
+              {otherWaitingCount > 0 && (
+                <span
+                  title={`${otherWaitingCount} conversation(s) waiting for your input`}
+                  className="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-sky-500 px-1 text-[10px] font-semibold text-slate-950"
+                >
+                  {otherWaitingCount}
+                </span>
+              )}
             </button>
             <div className="min-w-0">
               <div className="truncate text-sm font-medium text-slate-100">
@@ -627,6 +706,22 @@ export function App() {
           livePlan={activeThreadId ? livePlanByThread[activeThreadId] : undefined}
         />
 
+        {activeUserInputRequests.length > 0 && (
+          <UserInputPrompt
+            request={activeUserInputRequests[0]}
+            queueCount={activeUserInputRequests.length}
+            onRespond={async (id, result, epoch) => {
+              if (!asyncPrompt) return handleApprovalRespond(id, result, epoch);
+              const text = formatAnswers(asyncPrompt.params.questions, result);
+              if (text) {
+                if (!effectiveConnected || !clientRef.current) throw new Error('Disconnected');
+                await handleSend(text, []);
+              }
+              setDismissed(prev => new Set(prev).add(asyncPrompt.key));
+            }}
+          />
+        )}
+
         <Composer
           disabled={!effectiveConnected || !activeThreadId}
           isTurnActive={isTurnActive}
@@ -634,6 +729,7 @@ export function App() {
           selectedModel={selectedModel}
           effort={effort}
           mode={mode}
+          blockedReason={composerBlockedReason}
           onModelChange={setSelectedModel}
           onEffortChange={setEffort}
           onModeChange={setMode}
@@ -644,7 +740,7 @@ export function App() {
       </div>
 
       <ApprovalModal
-        request={pendingRequests[0] || null}
+        request={modalRequests[0] || null}
         onRespond={handleApprovalRespond}
       />
     </div>

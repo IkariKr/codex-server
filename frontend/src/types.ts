@@ -1,7 +1,9 @@
+export type ThreadActiveFlag = 'waitingOnApproval' | 'waitingOnUserInput' | (string & {});
+
 export type ThreadStatus =
   | { type: 'notLoaded' }
   | { type: 'idle' }
-  | { type: 'active'; activeFlags?: string[] }
+  | { type: 'active'; activeFlags?: ThreadActiveFlag[] }
   | { type: 'systemError' };
 
 export interface ThreadSummary {
@@ -35,6 +37,8 @@ export interface ThreadItem {
   type: string;
   // userMessage
   content?: UserInputPart[];
+  delivery?: string | null;
+  questions?: { title: string; options?: string[] | null }[] | null;
   // agentMessage / plan / reasoning
   text?: string;
   summary?: string[];
@@ -82,6 +86,31 @@ export interface PendingServerRequest {
   id: unknown;
   method: string;
   params: Record<string, unknown>;
+}
+
+export interface ToolRequestUserInputOption {
+  label: string;
+  description?: string;
+}
+
+export interface ToolRequestUserInputQuestion {
+  id: string;
+  header?: string;
+  question: string;
+  isOther?: boolean;
+  isSecret?: boolean;
+  options?: ToolRequestUserInputOption[] | null;
+}
+
+export interface ToolRequestUserInputParams {
+  threadId?: string;
+  turnId?: string;
+  itemId?: string;
+  questions: ToolRequestUserInputQuestion[];
+}
+
+export interface ToolRequestUserInputResponse {
+  answers: Record<string, { answers: string[] }>;
 }
 
 export interface UploadedAttachment {

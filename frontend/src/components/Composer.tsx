@@ -9,6 +9,7 @@ interface Props {
   models: ModelInfo[];
   selectedModel: string;
   effort: string;
+  blockedReason?: string;
   mode: 'default' | 'plan';
   onModelChange: (m: string) => void;
   onEffortChange: (e: string) => void;
@@ -24,6 +25,7 @@ export function Composer({
   models,
   selectedModel,
   effort,
+  blockedReason,
   mode,
   onModelChange,
   onEffortChange,
@@ -40,6 +42,7 @@ export function Composer({
   const composingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const inputDisabled = disabled || Boolean(blockedReason);
   const activeModel = models.find((m) => m.model === selectedModel) || models[0];
   const efforts = activeModel?.supportedReasoningEfforts?.map((x) => x.reasoningEffort) || [
     'low',
@@ -50,7 +53,7 @@ export function Composer({
 
   const handleSubmit = async () => {
     const trimmed = text.trim();
-    if ((!trimmed && attachments.length === 0) || disabled || sending || uploading) return;
+    if ((!trimmed && attachments.length === 0) || inputDisabled || sending || uploading) return;
     setSending(true);
     setErrorText(null);
     const currentAttachments = attachments;
@@ -141,7 +144,7 @@ export function Composer({
           />
           <button
             type="button"
-            disabled={disabled || uploading}
+            disabled={inputDisabled || uploading}
             onClick={() => fileInputRef.current?.click()}
             title="Attach image or file"
             className="shrink-0 rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-40"
@@ -152,7 +155,7 @@ export function Composer({
           <textarea
             rows={1}
             value={text}
-            disabled={disabled || sending || uploading}
+            disabled={inputDisabled || sending || uploading}
             onChange={(e) => {
               setText(e.target.value);
               if (errorText) setErrorText(null);
@@ -164,7 +167,7 @@ export function Composer({
             onCompositionEnd={() => {
               composingRef.current = false;
             }}
-            placeholder={isTurnActive ? 'Send follow-up steer to running turn...' : 'Message Codex...'}
+            placeholder={blockedReason || (isTurnActive ? 'Send follow-up steer to running turn...' : 'Message Codex...')}
             className="max-h-36 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none"
           />
 
@@ -181,7 +184,7 @@ export function Composer({
 
           <button
             type="button"
-            disabled={disabled || sending || uploading || (!text.trim() && attachments.length === 0)}
+            disabled={inputDisabled || sending || uploading || (!text.trim() && attachments.length === 0)}
             onClick={() => void handleSubmit()}
             title="Send"
             className="shrink-0 rounded-xl bg-sky-500 p-2 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
