@@ -1,3 +1,5 @@
+import { ContextMeter } from './ContextMeter';
+import type { ContextUsage } from '../contextUsage';
 import { AttachmentStrip, type DraftAttachment } from './AttachmentStrip';
 import { useLayoutEffect, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Paperclip, Send, Square, X } from 'lucide-react';
@@ -5,6 +7,8 @@ import type { ModelInfo, UploadedAttachment } from '../types';
 import { uploadAttachment, UnauthorizedError } from '../api/client';
 
 interface Props {
+  threadId: string | null;
+  usage?: ContextUsage | null;
   disabled: boolean;
   isTurnActive: boolean;
   models: ModelInfo[];
@@ -21,6 +25,7 @@ interface Props {
 }
 
 export function Composer({
+  threadId, usage,
   disabled,
   isTurnActive,
   models,
@@ -286,6 +291,7 @@ export function Composer({
           >
             <span className="hidden sm:inline">Mode: </span>{mode === 'plan' ? 'Plan' : 'Default'}
           </button>
+          <ContextMeter key={threadId} usage={usage} />
         </div>
       </div>
     </div>

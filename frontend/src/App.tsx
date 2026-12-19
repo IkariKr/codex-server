@@ -1,3 +1,4 @@
+import { contextUsage, type ContextUsage } from './contextUsage';
 import { hydrateLive, reconcileTurns } from './threadSync';
 import { collaboration, completedPlan, mergeFinalItems, planRequest, implementOption } from './planMode';
 import { mergeThreads } from './threadList';
@@ -36,6 +37,7 @@ export function App() {
     pendingApprovals: 0,
   });
 
+  const [usage, setUsage] = useState<Record<string, ContextUsage | null>>({});
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [archivedThreads, setArchivedThreads] = useState<ThreadSummary[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
@@ -231,6 +233,12 @@ export function App() {
             return false;
           }),
         );
+        return;
+      }
+
+      if (m === 'thread/tokenUsage/updated' && p.threadId) {
+        const value = contextUsage(p.tokenUsage);
+        setUsage(prev => ({ ...prev, [p.threadId]: value }));
         return;
       }
 
@@ -926,6 +934,8 @@ export function App() {
         )}
 
         <Composer
+          threadId={activeThreadId}
+          usage={activeThreadId ? usage[activeThreadId] : null}
           disabled={!effectiveConnected || !activeThreadId || !!controls.draft}
           isTurnActive={isTurnActive}
           models={models}
