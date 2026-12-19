@@ -4,14 +4,29 @@ export function messageParts(item: ThreadItem) {
   const parts = item.content || [];
   const raw = parts.flatMap(p => p.type === 'text' ? [p.text] : []).join('\n');
   const files = raw.match(/(?:^|\n)\[attached file: [^\n]+\](?:\n\[attached file: [^\n]+\])*$/)?.[0] || '';
-  const text = raw.slice(0, raw.length - files.length);
+  const body = raw.slice(0, raw.length - files.length);
+  const images = parts.flatMap((part, index) => {
+    if (part.type === 'image') {
+      const src = /^data:image\/(png|jpeg|webp|gif);base64,/i.test(part.url) ? part.url : '';
+      return [{ src, name: '图片' }];
+    }
+    if (part.type !== 'localImage') return [];
+    const name = part.path.split(/[\\/]/).pop() || '图片';
+    const upload = part.path.replace(/\\/g, '/').match(/\/uploads\/([a-f0-9]{24})\/[^/]+$/i);
+    const src = upload ? '/api/uploads/' + upload[1] + '/' + encodeURIComponent(name)
+      : '/api/message-images/' + encodeURIComponent(item.id) + '/' + index;
+    return [{ src, name }];
+  });
+  const prefix = images.length && /^\s*# Files mentioned by the user:\s*[\s\S]*?^## My request:[ \t]*\r?\n/m.exec(body);
+  const header = prefix && prefix.index === 0 ? prefix[0] : '';
+  const text = body.slice(header.length);
   const media = parts.filter(p => p.type !== 'text');
   const labels = media.map(p => p.type === 'localImage' ? p.path.split(/[\\/]/).pop() : 'image');
   for (const line of files.trim().split('\n').filter(Boolean)) {
     labels.push(line.slice(16, -1).split(/[\\/]/).pop());
   }
-  return { text, labels, input(value: string): UserInputPart[] {
-    return [...media, { type: 'text', text: [value.trim(), files.trim()].filter(Boolean).join('\n'), text_elements: [] }];
+  return { text, labels, images, fileLabels: labels.slice(media.length), input(value: string): UserInputPart[] {
+    return [...media, { type: 'text', text: header + [value.trim(), files.trim()].filter(Boolean).join('\n'), text_elements: [] }];
   }};
 }
 

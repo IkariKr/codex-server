@@ -20,3 +20,20 @@ test('reject active, replaced, appended or missing history', () => {
     assert.throws(()=>assertHistory([a],history));
   }
 });
+
+test('desktop image headers stay out of the bubble but survive editing', () => {
+  const prefix = '\n# Files mentioned by the user:\n\n## a.jpg: D:/a.jpg\nImage attachment: true\n\n## My request:\n';
+  const image = {type:'localImage',path:'D:/a.jpg'};
+  const parts = messageParts({id:'u',content:[{type:'text',text:prefix+'hello'},image]});
+  assert.equal(parts.text,'hello');
+  assert.equal(parts.images[0].src,'/api/message-images/u/1');
+  assert.equal(parts.input('edited')[1].text,prefix+'edited');
+  assert.deepEqual(parts.fileLabels,[]);
+});
+
+test('uploaded images and inline data can be previewed without loading remote URLs', () => {
+  const id='a'.repeat(24);
+  const parts=messageParts({content:[{type:'localImage',path:'D:/uploads/'+id+'/a b.jpg'},
+    {type:'image',url:'data:image/png;base64,AAAA'}, {type:'image',url:'https://example.com'}]});
+  assert.deepEqual(parts.images.map(i=>i.src),['/api/uploads/'+id+'/a%20b.jpg','data:image/png;base64,AAAA','']);
+});

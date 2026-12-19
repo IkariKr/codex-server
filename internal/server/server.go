@@ -46,6 +46,7 @@ type activeWS struct {
 
 // Server serves the codex-server REST, WebSocket, upload, and SPA endpoints.
 type Server struct {
+	images  imageIndex
 	cfg     Config
 	mux     *http.ServeMux
 	handler http.Handler
@@ -122,6 +123,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/rpc", s.requireSameOrigin(s.requireAuth(s.requireJSONContentType(s.handleRPC))))
 	s.mux.HandleFunc("POST /api/upload", s.requireSameOrigin(s.requireAuth(s.handleUpload)))
 	s.mux.HandleFunc("GET /api/ws", s.requireAuth(s.handleWS))
+	s.mux.HandleFunc("GET /api/message-images/{item}/{part}", s.requireAuth(s.images.serve))
 	s.mux.HandleFunc("GET /api/uploads/{id}/{name}", s.requireAuth(s.handleUploadedFile))
 	s.mux.Handle("/", s.handleSPA())
 }
@@ -511,6 +513,10 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		for {
 			select {
 			case env := <-sub.C:
+				switch env.Method {
+				case "item/started", "item/completed", "turn/started", "turn/completed":
+					s.images.observe(env.Params)
+				}
 				if err := writeWS(ctx, conn, env); err != nil {
 					errCh <- err
 					return
@@ -590,6 +596,10 @@ func (s *Server) dispatchWSRPC(ctx context.Context, req appserver.Envelope, outC
 	callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	res, rpcErr, err := s.cfg.Hub.Call(callCtx, req.Method, req.Params)
+	switch req.Method {
+	case "thread/read", "thread/resume", "thread/turns/list", "thread/fork", "turn/start":
+		s.images.observe(res)
+	}
 	if err != nil {
 		return sendReliable(ctx, outCh, appserver.Envelope{
 			Kind:  "rpc_result",
