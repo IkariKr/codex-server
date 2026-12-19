@@ -265,7 +265,7 @@ export function App() {
           return {
             ...prev,
             [p.threadId]: ensureTurn(cur, p.turn.id, p.turn).map((x) =>
-              x.id === p.turn.id ? { ...x, status: p.turn.status, error: p.turn.error } : x,
+              x.id === p.turn.id ? { ...x, ...p.turn, items: x.items.length ? x.items : (p.turn.items || []) } : x,
             ),
           };
         });

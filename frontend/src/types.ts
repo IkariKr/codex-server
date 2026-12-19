@@ -21,6 +21,9 @@ export interface ThreadSummary {
 }
 
 export interface TurnRecord {
+  startedAt?: number | null;
+  completedAt?: number | null;
+  durationMs?: number | null;
   id: string;
   status: 'completed' | 'interrupted' | 'failed' | 'inProgress';
   error?: { message?: string } | null;
@@ -37,6 +40,7 @@ export interface ThreadItem {
   type: string;
   // userMessage
   content?: UserInputPart[];
+  phase?: string | null;
   delivery?: string | null;
   questions?: { title: string; options?: string[] | null }[] | null;
   // agentMessage / plan / reasoning
