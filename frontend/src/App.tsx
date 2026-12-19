@@ -100,10 +100,12 @@ export function App() {
     try {
       const [activeRes, archRes, modelsRes] = await Promise.all([
         client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
+          sortKey: 'updated_at',
           archived: false,
           limit: 100,
         }),
         client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
+          sortKey: 'updated_at',
           archived: true,
           limit: 50,
         }),
@@ -261,6 +263,12 @@ export function App() {
       if (p.threadId && (m.startsWith('item/') || m === 'turn/started' || m === 'turn/completed')) {
         const read = historyReads.current.get(p.threadId);
         if (read) read.changed = true;
+      }
+
+      if (p.threadId && (m === 'turn/started' || m === 'turn/completed' ||
+          (m === 'item/started' && p.item?.type === 'userMessage'))) {
+        const time = p.turn?.completedAt ?? p.turn?.startedAt ?? Math.floor(Date.now() / 1000);
+        setThreads(prev => prev.map(t => t.id === p.threadId ? { ...t, updatedAt: Math.max(time, t.updatedAt) } : t));
       }
 
       if (m === 'turn/started' && p.threadId && p.turn) {
@@ -562,6 +570,7 @@ export function App() {
     setLoadingList(true);
     try {
       const res = await client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
+          sortKey: 'updated_at',
         archived,
         limit: archived ? 50 : 100,
         cursor,
