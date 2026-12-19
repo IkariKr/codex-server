@@ -1,5 +1,8 @@
+import { createPortal } from 'react-dom';
+import { useProjectOrder } from '../useProjectOrder';
+import { sortProjects } from '../threadList';
 import { useMemo, useState } from 'react';
-import { Archive, ChevronDown, ChevronRight, Folder, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { ThreadSummary } from '../types';
 import { folderLabel, formatRelativeTime, normalizeCwdKey } from '../utils/markdown';
 
@@ -48,6 +51,7 @@ export function Sidebar({
 
   const list = showArchived ? archivedThreads : threads;
 
+  const projects = useProjectOrder();
   const grouped = useMemo(() => {
     const q = query.trim().toLowerCase();
     const map = new Map<string, ThreadSummary[]>();
@@ -61,12 +65,12 @@ export function Sidebar({
       arr.push(t);
       map.set(dir, arr);
     }
-    return Array.from(map.entries()).sort((a, b) => {
-      const aMax = a[1][0]?.updatedAt || 0;
-      const bMax = b[1][0]?.updatedAt || 0;
-      return bMax - aMax;
-    });
-  }, [list, query]);
+    return sortProjects(map, projects.order);
+  }, [list, query, projects.order]);
+
+  const { drag } = projects;
+  const from = grouped.findIndex(([dir]) => dir === drag?.from);
+  const to = grouped.findIndex(([dir]) => dir === drag?.to);
 
   const toggleDir = (dir: string) => {
     setCollapsedDirs((prev) => ({ ...prev, [dir]: !prev[dir] }));
@@ -153,15 +157,16 @@ export function Sidebar({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-2 py-2">
+        <div ref={projects.list} className="flex-1 overflow-y-auto px-2 py-2">
           {grouped.length === 0 && (
             <div className="px-3 py-8 text-center text-xs text-slate-500">
               {loading ? 'Loading threads...' : 'No conversations found'}
             </div>
           )}
 
-          {grouped.map(([dir, items]) => {
-            const isCollapsed = Boolean(collapsedDirs[dir]);
+          {grouped.map(([dir, items], index) => {
+            const shift = index > from && index <= to ? -1 : index < from && index >= to ? 1 : 0;
+            const isCollapsed = !!projects.drag || Boolean(collapsedDirs[dir]);
             const dirWaitingInput = items.some(
               (t) =>
                 Boolean(waitingUserInputThreadIds?.has(t.id)) ||
@@ -173,12 +178,18 @@ export function Sidebar({
                 (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnApproval'))),
             );
             return (
-              <div key={dir} className="mb-2">
-                <div className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-800/50">
+              <div key={dir} data-slot={dir} className={drag ? 'relative h-11' : 'mb-2'}>
+                {drag && index === to && (
+                  <div aria-hidden data-drop-slot className="absolute inset-x-0 inset-y-0.5 rounded-xl border border-dashed border-sky-400/70 bg-sky-400/10" />
+                )}
+                <div style={drag ? { transform: `translateY(${shift * 44}px)` } : undefined}
+                  className={`flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-800/50 ${drag ? 'pointer-events-none relative h-11 motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out' : ''} ${index === from ? 'opacity-0' : ''}`}>
                   <button
                     type="button"
-                    onClick={() => toggleDir(dir)}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                    data-project={dir}
+                    onContextMenu={e => e.preventDefault()}
+                    onClick={() => { if (!projects.blockClick.current) toggleDir(dir); }}
+                    className="flex min-w-0 flex-1 select-none items-center gap-1.5 rounded-md text-left [-webkit-touch-callout:none]"
                     title={dir}
                   >
                     {isCollapsed ? (
@@ -310,6 +321,20 @@ export function Sidebar({
           )}
         </div>
       </aside>
+
+      {drag && createPortal(
+        <div ref={projects.ghost} aria-hidden data-project-ghost
+          className="pointer-events-none fixed left-0 top-0 z-[100] will-change-transform"
+          style={{ transform: 'translateY(-120%)' }}>
+          <div className="project-preview flex h-11 items-center gap-2 rounded-xl border border-sky-400/70 bg-[#12334a]/95 px-3 text-sm text-sky-50 shadow-xl shadow-black/50">
+            <Folder size={17} className="shrink-0 text-sky-300" />
+            <span className="truncate font-medium">{folderLabel(drag.from)}</span>
+            <span className="text-xs text-sky-200/70">{grouped[from]?.[1].length}</span>
+            <GripVertical size={16} className="ml-auto shrink-0 text-sky-300" />
+          </div>
+        </div>,
+        document.body,
+      )}
 
       {newPathModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">

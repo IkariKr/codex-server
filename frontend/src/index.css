@@ -112,3 +112,14 @@
 .prose-codex pre code { font-size: inherit; }
 .prose-codex > :first-child { margin-top: 0; }
 .prose-codex > :last-child { margin-bottom: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-preview { animation: project-lift 150ms ease-out; }
+  [data-drop-slot] { animation: project-gap 130ms ease-out; }
+  @keyframes project-lift {
+    from { opacity: .35; transform: translateY(24px) scale(.97); }
+  }
+  @keyframes project-gap {
+    from { opacity: .35; transform: scaleY(.7); }
+  }
+}

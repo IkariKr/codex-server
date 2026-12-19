@@ -18,3 +18,13 @@ test('deduplicate across and within pages without replacing live state on a tie'
   assert.deepEqual(result, [live, other]);
   assert.deepEqual(mergeThreads(result, page), result);
 });
+
+test('newest activity leads each project independently of manual project order', async () => {
+  const { sortProjects, moveProject } = await import('./src/threadList.ts');
+  const groups = new Map([['A',[old,{...latest,id:'new'}]],['B',[other]]]);
+  const order = moveProject([], ['A','B'], 'A','B');
+  assert.deepEqual(order,['B','A']);
+  assert.equal(sortProjects(groups,order)[1][1][0].id,'new');
+  assert.equal(sortProjects(groups,[])[0][0],'A');
+  assert.deepEqual(moveProject(['B','A'], ['B','A','C'], 'C','B'),['C','B','A']);
+});
