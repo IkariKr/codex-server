@@ -291,12 +291,6 @@ export function ChatView({ turns, livePlan, sendSequence, pending }: Props) {
         {turns.map((turn) => (
           <div key={turn.id} className="space-y-3">
             <TurnItems turn={turn} />
-            {turn.status === 'inProgress' && (
-              <div className="flex items-center gap-2 text-xs text-sky-400">
-                <span className="h-2 w-2 animate-ping rounded-full bg-sky-400" />
-                <span>Codex is working...</span>
-              </div>
-            )}
             {turn.status === 'failed' && turn.error?.message && (
               <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
@@ -320,6 +314,13 @@ export function ChatView({ turns, livePlan, sendSequence, pending }: Props) {
           <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 p-3 text-xs text-slate-200">
             <div className="mb-1 font-semibold text-sky-300">Active Plan</div>
             <pre className="whitespace-pre-wrap font-sans">{livePlan}</pre>
+          </div>
+        )}
+
+        {turns.some(turn => turn.status === 'inProgress') && (
+          <div className="flex items-center gap-2 text-xs text-sky-400">
+            <span className="h-2 w-2 animate-ping rounded-full bg-sky-400" />
+            <span>Codex is working...</span>
           </div>
         )}
       </div>
