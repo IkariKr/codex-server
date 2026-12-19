@@ -32,6 +32,7 @@ export interface TurnRecord {
 
 export type UserInputPart =
   | { type: 'text'; text: string; text_elements?: unknown[] }
+  | { type: 'skill'; name: string; path: string }
   | { type: 'localImage'; path: string }
   | { type: 'image'; url: string };
 

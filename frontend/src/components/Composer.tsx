@@ -1,3 +1,5 @@
+import { shortcut, choices, parseCommand, referencedSkills, type Skill, type Choice } from '../shortcuts';
+import { Box, Target, ListChecks, Shrink } from 'lucide-react';
 import { ContextMeter } from './ContextMeter';
 import type { ContextUsage } from '../contextUsage';
 import { AttachmentStrip, type DraftAttachment } from './AttachmentStrip';
@@ -19,13 +21,15 @@ interface Props {
   onModelChange: (m: string) => void;
   onEffortChange: (e: string) => void;
   onModeChange: (m: 'default' | 'plan') => void;
-  onSend: (text: string, attachments: UploadedAttachment[]) => Promise<void>;
+  cwd?: string;
+  rpc: <T>(method: string, params: Record<string, unknown>) => Promise<T>;
+  onSend: (text: string, attachments: UploadedAttachment[], skills: ReturnType<typeof referencedSkills>, plan: boolean) => Promise<void>;
   onInterrupt: () => void;
   onUnauthorized?: () => void;
 }
 
 export function Composer({
-  threadId, usage,
+  threadId, usage, cwd, rpc,
   disabled,
   isTurnActive,
   models,
@@ -93,15 +97,98 @@ export function Composer({
 
   const inputDisabled = disabled || Boolean(blockedReason);
 
+  const [caret, setCaret] = useState(0);
+  const [dismissed, dismiss] = useState(false);
+  const [index, highlight] = useState(0);
+  const [catalog, setCatalog] = useState<{ cwd?: string; skills: Skill[] }>();
+  const [chosen, choose] = useState<Skill[]>([]);
+  const [notice, setNotice] = useState('');
+  const token = !dismissed && !inputDisabled && !sending && shortcut(text, caret);
+  const visible = !!token;
+  const options = token ? choices(token, catalog?.cwd === cwd ? catalog?.skills || [] : []) : [];
+  const rpcRef = useRef(rpc);
+  rpcRef.current = rpc;
+  useEffect(() => {
+    setNotice('');
+    choose([]);
+    dismiss(true);
+  }, [threadId]);
+  useEffect(() => {
+    if (!visible) return;
+    let stale = false;
+    rpcRef.current<{ data: { skills: Skill[] }[] }>('skills/list', { cwds: cwd ? [cwd] : [] })
+      .then(r => { if (!stale) setCatalog({cwd, skills:r.data.flatMap(d => d.skills)}); })
+      .catch(() => { if (!stale) setErrorText('技能列表加载失败，请重新输入 / 或 @'); });
+    return () => { stale = true; };
+  }, [visible, cwd, threadId]);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!visible) return;
+    const close = (event: PointerEvent) => {
+      if (event.target !== textarea.current && !menu.current?.contains(event.target as Node)) dismiss(true);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [visible]);
+  useLayoutEffect(() => {
+    menu.current?.children[index]?.scrollIntoView({block:'nearest'});
+  }, [index, visible]);
+
+  function selectOption(option: Choice) {
+    if (!token) return;
+    const skill = option.skill;
+    if (!skill && option.key !== 'skills' && isTurnActive) {
+      dismiss(true);
+      setErrorText('请等待当前任务完成后使用命令');
+      return;
+    }
+    if (skill) choose(prev => [...prev.filter(s => s.name !== skill.name), skill]);
+    if (option.key === 'plan') onModeChange('plan');
+    const value = skill ? '$' + skill.name + ' ' : option.key === 'skills' ? '@' :
+      option.key === 'plan' ? '' : '/' + option.key + ' ';
+    const pos = token.start + value.length;
+    setText(text.slice(0,token.start) + value + text.slice(token.end));
+    setCaret(pos);
+    highlight(0);
+    dismiss(option.key !== 'skills');
+    textarea.current?.focus();
+    requestAnimationFrame(() => textarea.current?.setSelectionRange(pos,pos));
+  }
+
   const handleSubmit = async () => {
     const trimmed = text.trim();
     if ((!trimmed && attachments.length === 0) || inputDisabled || sending || incomplete) return;
+    const command = parseCommand(trimmed);
+    if (command && isTurnActive) return setErrorText('请等待当前任务完成后使用命令');
+    if (command?.key === 'skills') {
+      setText('@' + command.arg); setCaret(command.arg.length + 1); dismiss(false); textarea.current?.focus(); return;
+    }
+    if (command?.key === 'plan') {
+      onModeChange('plan');
+      if (!command.arg) { setText(''); return; }
+    }
+    if (command && command.key !== 'plan' && attachments.length) return setErrorText('此命令不支持附件，请先移除附件');
+    if (command?.key === 'compact' && command.arg) return setErrorText('压缩命令不需要参数');
+    setNotice('');
     setSending(true);
     setText('');
     setErrorText(null);
     const currentAttachments = attachments;
     try {
-      await onSend(trimmed, currentAttachments.map(item => item.uploaded!));
+      if (command?.key === 'compact') {
+        await rpc('thread/compact/start', {threadId});
+        setNotice('已请求压缩当前会话');
+        return;
+      }
+      if (command?.key === 'goal') {
+        const { goal } = await rpc<{goal?: {objective:string}}>(command.arg ? 'thread/goal/set' : 'thread/goal/get',
+          command.arg ? {threadId, origin:'user', objective:command.arg, status:'active'} : {threadId});
+        setNotice(goal ? '当前目标 · ' + goal.objective : '暂无目标，输入 /goal 后加目标内容即可设置');
+        return;
+      }
+      const body = command?.arg || trimmed;
+      await onSend(body, currentAttachments.map(item => item.uploaded!), referencedSkills(body,chosen), command?.key === 'plan');
+      choose([]);
       currentAttachments.forEach(releasePreview);
       setAttachments([]);
     } catch (err) {
@@ -113,10 +200,17 @@ export function Composer({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      if (composingRef.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
-        return;
+    if (composingRef.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    if (visible && e.key === 'Escape') { e.preventDefault(); dismiss(true); return; }
+    if (options.length && !e.shiftKey) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); highlight((index + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length); return;
       }
+      if ((e.key === 'Enter' || e.key === 'Tab') && options[index]) {
+        e.preventDefault(); selectOption(options[index]); return;
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void handleSubmit();
     }
@@ -159,6 +253,7 @@ export function Composer({
   return (
     <div className="border-t border-slate-800/80 bg-[#0d131f] px-3 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:px-6">
       <div className="mx-auto max-w-3xl space-y-2">
+        {notice && <button type="button" role="status" onClick={() => setNotice('')} className="block max-h-20 overflow-auto max-w-full break-words text-left text-xs text-sky-300">{notice} ×</button>}
         {errorText && (
           <div className="flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200">
             <span>{errorText}</span>
@@ -171,7 +266,22 @@ export function Composer({
             </button>
           </div>
         )}
-        <div className="rounded-2xl border border-slate-700/80 bg-slate-950/90 p-2 focus-within:border-sky-500/70">
+        <div className="relative rounded-2xl border border-slate-700/80 bg-slate-950/90 p-2 focus-within:border-sky-500/70">
+          {visible && options.length > 0 && (
+            <div ref={menu} role="listbox" id="quick-actions" aria-label="快捷联想"
+              className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(34dvh,17rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#151d2c] p-1 shadow-xl">
+              {options.map((o,i) => {
+                const Icon = o.key === 'compact' ? Shrink : o.key === 'goal' ? Target : o.key === 'plan' ? ListChecks : Box;
+                return <button type="button" key={o.key} id={'quick-' + i} role="option" aria-selected={i === index}
+                  onMouseDown={e => e.preventDefault()} onClick={() => selectOption(o)}
+                  className={'flex w-full items-center gap-2 rounded-xl px-2.5 py-3 text-left text-sm text-slate-100 hover:bg-slate-700 ' + (i === index ? 'bg-slate-700/80' : '')}>
+                  <Icon size={16} className="shrink-0 text-sky-300" />
+                  <span className="max-w-[60%] shrink-0 truncate">{o.title}</span>
+                  <span className="truncate text-xs text-slate-400">{o.skill ? o.hint : '/' + o.key + ' · ' + o.hint}</span>
+                </button>;
+              })}
+            </div>
+          )}
           {attachments.length > 0 && (
             <AttachmentStrip
               items={attachments}
@@ -213,8 +323,14 @@ export function Composer({
               disabled={inputDisabled || sending}
               onChange={(e) => {
                 setText(e.target.value);
+                setCaret(e.target.selectionStart);
+                dismiss(false); highlight(0); setNotice('');
                 if (errorText) setErrorText(null);
               }}
+              aria-autocomplete="list"
+              aria-controls={options.length ? 'quick-actions' : undefined}
+              aria-activedescendant={options[index] ? 'quick-' + index : undefined}
+              onSelect={e => setCaret(e.currentTarget.selectionStart)}
               onKeyDown={handleKeyDown}
               onCompositionStart={() => {
                 composingRef.current = true;

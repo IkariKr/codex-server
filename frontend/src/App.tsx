@@ -478,11 +478,11 @@ export function App() {
   const setEdit = (next?: Edit) => {
     if (activeThreadId) setEdits(prev => ({ ...prev, [activeThreadId]: next }));
   };
-  const handleSend = async (text: string, attachments: UploadedAttachment[], replacement?: UserInputPart[], sendMode = mode) => {
+  const handleSend = async (text: string, attachments: UploadedAttachment[], replacement?: UserInputPart[], sendMode = mode, skills: UserInputPart[] = []) => {
     const client = clientRef.current;
     if (!client || !activeThreadId) return;
 
-    const input: UserInputPart[] = replacement || [];
+    const input: UserInputPart[] = replacement || [...skills];
     const fileNotes: string[] = [];
     for (const att of attachments) {
       if (att.isImage) {
@@ -946,7 +946,12 @@ export function App() {
           onModelChange={setSelectedModel}
           onEffortChange={setEffort}
           onModeChange={setMode}
-          onSend={handleSend}
+          cwd={activeThread?.cwd}
+          rpc={async (method, params) => {
+            if (!clientRef.current) throw new Error('连接已断开');
+            return clientRef.current.rpc(method, params);
+          }}
+          onSend={(text, files, skills, plan) => handleSend(text, files, undefined, plan ? 'plan' : mode, skills)}
           onInterrupt={() => void handleInterrupt()}
           onUnauthorized={() => setAuthState('login')}
         />

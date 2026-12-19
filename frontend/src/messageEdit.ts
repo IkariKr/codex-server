@@ -21,7 +21,7 @@ export function messageParts(item: ThreadItem) {
   const header = prefix && prefix.index === 0 ? prefix[0] : '';
   const text = body.slice(header.length);
   const media = parts.filter(p => p.type !== 'text');
-  const labels = media.map(p => p.type === 'localImage' ? p.path.split(/[\\/]/).pop() : 'image');
+  const labels = media.map(p => p.type === 'skill' ? p.name : p.type === 'localImage' ? p.path.split(/[\\/]/).pop() : 'image');
   for (const line of files.trim().split('\n').filter(Boolean)) {
     labels.push(line.slice(16, -1).split(/[\\/]/).pop());
   }
@@ -32,7 +32,7 @@ export function messageParts(item: ThreadItem) {
 
 export function historyKey(turns: TurnRecord[]) {
   return JSON.stringify(turns.map(t => [t.id, t.status, t.items.filter(i => i.type === 'userMessage')
-    .map(i => [i.id, i.content?.map(p => p.type === 'text' ? p.text : p.type === 'localImage' ? p.path : p.url)])]));
+    .map(i => [i.id, i.content?.map(p => p.type === 'text' ? p.text : p.type === 'image' ? p.url : p.path)])]));
 }
 
 export function assertHistory(expected: TurnRecord[], actual?: TurnRecord[]) {
