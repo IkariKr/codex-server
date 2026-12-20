@@ -337,7 +337,7 @@ export function App() {
           return {
             ...prev,
             [p.threadId]: ensureTurn(cur, p.turn.id, p.turn).map((x) =>
-              x.id === p.turn.id ? { ...x, ...p.turn, items: mergeFinalItems(x.items, p.turn.items) } : x,
+              x.id === p.turn.id ? { ...x, ...p.turn, startedAt: p.turn.startedAt ?? x.startedAt, items: mergeFinalItems(x.items, p.turn.items) } : x,
             ),
           };
         });

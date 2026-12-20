@@ -210,12 +210,13 @@ function renderItem(item: ThreadItem) {
 function WorkSummary({ turn, items }: { turn: TurnRecord; items: ThreadItem[] }) {
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
+  const firstSeen = useRef(now);
   const running = turn.status === 'inProgress';
   useEffect(() => {
-    if (!running || !turn.startedAt) return;
+    if (!running) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [running, turn.startedAt]);
+  }, [running]);
 
   return (
     <div>
@@ -225,7 +226,7 @@ function WorkSummary({ turn, items }: { turn: TurnRecord; items: ThreadItem[] })
         onClick={() => setOpen(value => !value)}
         className="inline-flex min-h-10 items-center gap-1 rounded-md text-sm font-medium text-slate-400 transition-colors hover:text-slate-100 focus-visible:outline-sky-400"
       >
-        {workLabel(turn, now)}
+        <span className="tabular-nums">{workLabel(turn, now, firstSeen.current)}</span>
         <ChevronRight aria-hidden className={`h-4 w-4 transition-transform ${open ? 'rotate-90' : ''}`} />
       </button>
       {open && <div className="space-y-3 border-l border-slate-700 pl-3">{items.map(renderItem)}</div>}

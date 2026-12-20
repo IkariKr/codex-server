@@ -1,8 +1,14 @@
 import type { ThreadItem, TurnRecord } from './types';
 
 export function ensureTurn(turns: TurnRecord[], id: string, initial?: TurnRecord): TurnRecord[] {
-  if (turns.some(turn => turn.id === id)) return turns;
-  return [...turns, { status: 'inProgress', ...initial, id, items: initial?.items || [] }];
+  const existing = turns.find(turn => turn.id === id);
+  if (existing) {
+    // Item events can arrive before turn/started or the turn/start response.
+    // Fill missing timing without replacing streamed items or reopening a turn.
+    if (existing.startedAt != null || initial?.startedAt == null) return turns;
+    return turns.map(t => t === existing ? { ...t, startedAt: initial.startedAt } : t);
+  }
+  return [...turns, { status: 'inProgress', ...initial, observedAtMs: Date.now(), id, items: initial?.items || [] }];
 }
 
 export function upsertTurnItem(turns: TurnRecord[], turnId: string, item: ThreadItem): TurnRecord[] {

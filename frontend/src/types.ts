@@ -21,6 +21,7 @@ export interface ThreadSummary {
 }
 
 export interface TurnRecord {
+  observedAtMs?: number;
   startedAt?: number | null;
   completedAt?: number | null;
   durationMs?: number | null;
