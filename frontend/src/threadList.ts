@@ -26,5 +26,47 @@ export function sortProjects(groups: Map<string, ThreadSummary[]>, order: string
   for (const rows of groups.values()) rows.sort((a, b) => b.updatedAt - a.updatedAt);
   return Array.from(groups).sort(([a, left], [b, right]) =>
     (rank.get(a) ?? order.length) - (rank.get(b) ?? order.length) ||
-    right[0].updatedAt - left[0].updatedAt);
+    (right[0]?.updatedAt ?? 0) - (left[0]?.updatedAt ?? 0));
+}
+
+export type Project = { name: string; rootPaths: string[] };
+export type Catalog = { projects: Project[]; assignments: Record<string,string> };
+export const otherThreads = ':other:';
+
+export function pathKey(path: string) {
+  const clean = path.trim().replace(/^\\\\\?\\/, '').replace(/\\/g, '/').replace(/\/+$/, '');
+  return /^[a-z]:/i.test(clean) ? clean.toLowerCase() : clean;
+}
+
+export function projectGroups(list: ThreadSummary[], catalog: Catalog | null, added: string[],
+  hidden: string[], order: string[], search: string, archived: boolean) {
+  const q = search.trim().toLowerCase();
+  const roots = new Map<string,string>();
+  const names = new Map<string,string>();
+  const groups = new Map<string, ThreadSummary[]>();
+  const projects = catalog?.projects ?? list.slice(0, 10).map(t => ({name:'',rootPaths:[t.cwd]}));
+  for (const p of [...projects, ...added.map(path => ({name:'',rootPaths:[path]}))]) {
+    const dir = p.rootPaths[0];
+    if (!dir || roots.has(pathKey(dir))) continue;
+    for (const path of p.rootPaths) roots.set(pathKey(path),dir);
+    names.set(dir,p.name || dir.split(/[\\/]/).filter(Boolean).at(-1) || dir);
+    if (!archived && !q && !hidden.includes(dir)) groups.set(dir,[]);
+  }
+  const others: ThreadSummary[] = [];
+  for (const t of list) {
+    const assigned = catalog?.assignments[t.id] ?? t.cwd;
+    const dir = roots.get(pathKey(assigned || ''));
+    const title = t.name || t.preview || 'Untitled';
+    if (q && ![title,t.cwd,dir && names.get(dir)].some(s => s?.toLowerCase().includes(q))) continue;
+    if (!dir || hidden.includes(dir)) others.push(t);
+    else {
+      if (!groups.has(dir)) groups.set(dir,[]);
+      groups.get(dir)!.push(t);
+    }
+  }
+  const rank = [...new Set([...order, ...names.keys()])];
+  const rows = sortProjects(groups,rank);
+  if (others.length) rows.push([otherThreads, others.sort((a,b)=>b.updatedAt-a.updatedAt)]);
+  names.set(otherThreads,'其他会话');
+  return {rows,names};
 }

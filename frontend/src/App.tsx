@@ -2,7 +2,7 @@ import { findLastThread, lastThread, rememberThread } from './startup';
 import { contextUsage, type ContextUsage } from './contextUsage';
 import { hydrateLive, reconcileTurns } from './threadSync';
 import { collaboration, completedPlan, mergeFinalItems, planRequest, implementOption } from './planMode';
-import { mergeThreads } from './threadList';
+import { mergeThreads, type Catalog } from './threadList';
 import { assertHistory, messageParts } from './messageEdit';
 import type { Edit, EditControls } from './components/UserBubble';
 import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
@@ -58,6 +58,9 @@ export function App() {
   const [landing, setLanding] = useState<'loading' | 'ready' | 'error'>('loading');
   const [newPathModal, setNewPathModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [pageError, setPageError] = useState(false);
+  const generation = useRef(0);
   const [loadingList, setLoadingList] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
   const [threadsCursor, setThreadsCursor] = useState<string | null>(null);
@@ -137,9 +140,11 @@ export function App() {
   }, []);
 
   const loadThreadsAndModels = useCallback(async (client: CodexWSClient) => {
+    const version = ++generation.current;
     setLoadingList(true);
+    setPageError(false);
     try {
-      const [activeRes, archRes, modelsRes] = await Promise.all([
+      const [activeRes, archRes, modelsRes, desktop] = await Promise.all([
         client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
           sortKey: 'updated_at',
           archived: false,
@@ -151,8 +156,11 @@ export function App() {
           limit: 50,
         }),
         client.rpc<{ data: ModelInfo[] }>('model/list', { limit: 50 }).catch(() => ({ data: [] })),
+        fetch('/api/projects', {cache:'no-store',redirect:'error'})
+          .then(r => r.ok ? r.json() as Promise<Catalog | null> : null).catch(() => null),
       ]);
-      if (client !== clientRef.current) return;
+      if (client !== clientRef.current || version !== generation.current) return;
+      if (desktop) setCatalog(desktop);
       setThreads(mergeThreads([], activeRes?.data || []));
       setThreadsCursor(activeRes?.nextCursor || null);
       setArchivedThreads(mergeThreads([], archRes?.data || []));
@@ -193,7 +201,7 @@ export function App() {
     } catch {
       if (client === clientRef.current) setLanding('error');
     } finally {
-      setLoadingList(false);
+      if (version === generation.current) setLoadingList(false);
     }
   }, [loadThreadHistory]);
 
@@ -615,7 +623,9 @@ export function App() {
   const handleLoadMore = async (archived: boolean) => {
     const client = clientRef.current;
     const cursor = archived ? archivedCursor : threadsCursor;
-    if (!client || !cursor) return;
+    if (!client || !cursor || loadingList) return;
+    const version = generation.current;
+    setPageError(false);
     setLoadingList(true);
     try {
       const res = await client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
@@ -624,6 +634,8 @@ export function App() {
         limit: archived ? 50 : 100,
         cursor,
       });
+      if (version !== generation.current || client !== clientRef.current) return;
+      if (res.nextCursor === cursor) throw new Error('Stalled pagination');
       const more = res?.data || [];
       if (archived) {
         setArchivedThreads((prev) => mergeThreads(prev, more));
@@ -633,9 +645,9 @@ export function App() {
         setThreadsCursor(res?.nextCursor || null);
       }
     } catch {
-      // Ignore transient pagination error.
+      if (version === generation.current) setPageError(true);
     } finally {
-      setLoadingList(false);
+      if (version === generation.current) setLoadingList(false);
     }
   };
 
@@ -852,6 +864,8 @@ export function App() {
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#0b0f17] text-slate-100">
       <Sidebar
+        catalog={catalog}
+        pageError={pageError}
         newPathModal={newPathModal}
         setNewPathModal={setNewPathModal}
         threads={threads}

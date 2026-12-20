@@ -1,12 +1,23 @@
 import { createPortal } from 'react-dom';
 import { useProjectOrder } from '../useProjectOrder';
-import { sortProjects } from '../threadList';
-import { useMemo, useState } from 'react';
-import { Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { projectGroups, otherThreads, pathKey, type Catalog } from '../threadList';
+import { useEffect, useMemo, useState } from 'react';
+import { Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { ThreadSummary } from '../types';
-import { folderLabel, formatRelativeTime, normalizeCwdKey } from '../utils/markdown';
+import { folderLabel, formatRelativeTime } from '../utils/markdown';
+
+const prefKey = 'codex-server.sidebar-projects.v1';
+function preferences(): { added: string[]; hidden: string[] } {
+  try {
+    const value = JSON.parse(localStorage.getItem(prefKey) || 'null');
+    if ([value?.added,value?.hidden].every(a=>Array.isArray(a) && a.every(x=>typeof x==='string'))) return value;
+  } catch { /* Private browsing */ }
+  return {added:[],hidden:[]};
+}
 
 interface Props {
+  catalog: Catalog | null;
+  pageError: boolean;
   threads: ThreadSummary[];
   archivedThreads: ThreadSummary[];
   activeThreadId: string | null;
@@ -28,6 +39,7 @@ interface Props {
 }
 
 export function Sidebar({
+  catalog, pageError,
   threads,
   archivedThreads,
   activeThreadId,
@@ -53,28 +65,31 @@ export function Sidebar({
   const list = showArchived ? archivedThreads : threads;
 
   const projects = useProjectOrder();
-  const grouped = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const map = new Map<string, ThreadSummary[]>();
-    for (const t of list) {
-      const title = (t.name || t.preview || 'Untitled').toLowerCase();
-      const dir = normalizeCwdKey(t.cwd || '');
-      if (q && !title.includes(q) && !dir.toLowerCase().includes(q)) {
-        continue;
-      }
-      const arr = map.get(dir) || [];
-      arr.push(t);
-      map.set(dir, arr);
-    }
-    return sortProjects(map, projects.order);
-  }, [list, query, projects.order]);
+  const [prefs,setPrefs] = useState(preferences);
+  const [managing,setManaging] = useState(false);
+  const [path,setPath] = useState('');
+  const [limits,setLimits] = useState<Record<string,number>>({});
+  const save = (next: typeof prefs) => {
+    setPrefs(next);
+    try { localStorage.setItem(prefKey,JSON.stringify(next)); } catch { /* session only */ }
+  };
+  const {rows:grouped,names} = useMemo(() =>
+    projectGroups(list,catalog,prefs.added,prefs.hidden,projects.order,query,showArchived),
+    [list,catalog,prefs,projects.order,query,showArchived]);
+  const more = showArchived ? hasMoreArchived : hasMoreThreads;
+  // Desktop assignments can differ from cwd. Index summaries only while the list is visible.
+  useEffect(() => {
+    if (!more || loading || pageError || !onLoadMore || (!open && !window.matchMedia('(min-width: 1024px)').matches)) return;
+    const timer = window.setTimeout(() => onLoadMore(showArchived), 100);
+    return () => window.clearTimeout(timer);
+  }, [open,showArchived,more,loading,pageError,onLoadMore]);
 
   const { drag } = projects;
   const from = grouped.findIndex(([dir]) => dir === drag?.from);
   const to = grouped.findIndex(([dir]) => dir === drag?.to);
 
   const toggleDir = (dir: string) => {
-    setCollapsedDirs((prev) => ({ ...prev, [dir]: !prev[dir] }));
+    setCollapsedDirs((prev) => ({ ...prev, [dir]: !(prev[dir] ?? (dir === otherThreads && !query.trim())) }));
   };
 
   return (
@@ -107,7 +122,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => {
-                setCustomCwd(grouped[0]?.[0] || '');
+                setCustomCwd(grouped.find(([dir]) => dir !== otherThreads)?.[0] || '');
                 setNewPathModal(true);
               }}
               title="New conversation"
@@ -127,13 +142,15 @@ export function Sidebar({
 
         <div className="space-y-2 border-b border-slate-800/60 px-3 py-2.5">
           <div className="relative">
+            <button type="button" aria-label="管理项目" onClick={() => setManaging(true)}
+              className="absolute right-0 top-0 z-10 rounded-lg p-2 text-slate-400 hover:text-sky-300"><Settings2 size={16}/></button>
             <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-500" />
             <input
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              id="thread-search" placeholder="Search projects or threads..."
-              className="w-full rounded-lg border border-slate-800 bg-slate-900/90 py-1.5 pr-3 pl-8 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
+              onChange={(e) => {setQuery(e.target.value);setLimits({});}}
+              id="thread-search" placeholder="搜索项目或会话"
+              className="w-full rounded-lg border border-slate-800 bg-slate-900/90 py-1.5 pr-3 pl-8 pr-9 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
             />
           </div>
           <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-900 p-0.5 text-xs">
@@ -167,7 +184,10 @@ export function Sidebar({
 
           {grouped.map(([dir, items], index) => {
             const shift = index > from && index <= to ? -1 : index < from && index >= to ? 1 : 0;
-            const isCollapsed = !!projects.drag || Boolean(collapsedDirs[dir]);
+            const other = dir === otherThreads;
+            const limitKey = String(showArchived) + dir;
+            const limit = limits[limitKey] ?? 10;
+            const isCollapsed = !!projects.drag || (!query.trim() && (collapsedDirs[dir] ?? other));
             const dirWaitingInput = items.some(
               (t) =>
                 Boolean(waitingUserInputThreadIds?.has(t.id)) ||
@@ -179,7 +199,7 @@ export function Sidebar({
                 (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnApproval'))),
             );
             return (
-              <div key={dir} data-slot={dir} className={drag ? 'relative h-11' : 'mb-2'}>
+              <div key={dir} data-slot={other ? undefined : dir} className={drag ? 'relative h-11' : 'mb-2'}>
                 {drag && index === to && (
                   <div aria-hidden data-drop-slot className="absolute inset-x-0 inset-y-0.5 rounded-xl border border-dashed border-sky-400/70 bg-sky-400/10" />
                 )}
@@ -187,7 +207,7 @@ export function Sidebar({
                   className={`flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-800/50 ${drag ? 'pointer-events-none relative h-11 motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out' : ''} ${index === from ? 'opacity-0' : ''}`}>
                   <button
                     type="button"
-                    data-project={dir}
+                    data-project={other ? undefined : dir}
                     onContextMenu={e => e.preventDefault()}
                     onClick={() => { if (!projects.blockClick.current) toggleDir(dir); }}
                     className="flex min-w-0 flex-1 select-none items-center gap-1.5 rounded-md text-left [-webkit-touch-callout:none]"
@@ -199,7 +219,7 @@ export function Sidebar({
                       <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                     )}
                     <Folder className="h-3.5 w-3.5 shrink-0 text-sky-400/80" />
-                    <span className="truncate text-xs font-medium text-slate-200">{folderLabel(dir)}</span>
+                    <span className="truncate text-xs font-medium text-slate-200">{names.get(dir)}</span>
                     <span className="shrink-0 text-[10px] text-slate-500">{items.length}</span>
                     {isCollapsed && dirWaitingInput && (
                       <span
@@ -214,7 +234,7 @@ export function Sidebar({
                       />
                     )}
                   </button>
-                  {!showArchived && (
+                  {!showArchived && !other && (
                     <button
                       type="button"
                       onClick={() => {
@@ -231,7 +251,7 @@ export function Sidebar({
 
                 {!isCollapsed && (
                   <div className="mt-0.5 space-y-0.5 pl-3">
-                    {items.map((t) => {
+                    {items.slice(0, limit).map((t) => {
                       const active = t.id === activeThreadId;
                       const waitingInput =
                         Boolean(waitingUserInputThreadIds?.has(t.id)) ||
@@ -273,7 +293,7 @@ export function Sidebar({
                                 <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
                               )
                             )}
-                            <span className="truncate text-xs">{label}</span>
+                            <span className="min-w-0 truncate text-xs">{label}{other && <small className="block truncate text-slate-500">{folderLabel(t.cwd)}</small>}</span>
                             {waitingInput && (
                               <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
                                 Input
@@ -302,24 +322,16 @@ export function Sidebar({
                         </div>
                       );
                     })}
+                    {items.length > limit && <button type="button" className="w-full rounded-lg py-2 text-xs text-sky-400 hover:bg-slate-800"
+                      onClick={() => setLimits(prev=>({...prev,[limitKey]:limit+10}))}>加载更多</button>}
+                    {!items.length && !more && <p className="px-2 py-1 text-xs text-slate-500">暂无会话</p>}
                   </div>
                 )}
               </div>
             );
           })}
-
-          {(showArchived ? hasMoreArchived : hasMoreThreads) && onLoadMore && (
-            <div className="px-2 py-2">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => onLoadMore(showArchived)}
-                className="w-full rounded-lg border border-slate-800 bg-slate-900/80 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
-              >
-                {loading ? 'Loading...' : 'Load more threads'}
-              </button>
-            </div>
-          )}
+          {more && (pageError ? <button className="w-full py-2 text-xs text-sky-400" onClick={()=>onLoadMore?.(showArchived)}>加载失败，点击重试</button>
+            : <p className="py-2 text-center text-xs text-slate-500">正在同步历史会话…</p>)}
         </div>
       </aside>
 
@@ -329,7 +341,7 @@ export function Sidebar({
           style={{ transform: 'translateY(-120%)' }}>
           <div className="project-preview flex h-11 items-center gap-2 rounded-xl border border-sky-400/70 bg-[#12334a]/95 px-3 text-sm text-sky-50 shadow-xl shadow-black/50">
             <Folder size={17} className="shrink-0 text-sky-300" />
-            <span className="truncate font-medium">{folderLabel(drag.from)}</span>
+            <span className="truncate font-medium">{names.get(drag.from)}</span>
             <span className="text-xs text-sky-200/70">{grouped[from]?.[1].length}</span>
             <GripVertical size={16} className="ml-auto shrink-0 text-sky-300" />
           </div>
@@ -337,6 +349,32 @@ export function Sidebar({
         document.body,
       )}
 
+      {managing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={e=>{if(e.target===e.currentTarget)setManaging(false)}}>
+          <section role="dialog" aria-label="管理项目" className="max-h-[80dvh] w-full max-w-md overflow-auto rounded-2xl border border-slate-700 bg-[#111827] p-4 text-sm">
+            <div className="flex items-center justify-between font-semibold">管理项目<button aria-label="关闭管理" className="p-2" onClick={()=>setManaging(false)}><X size={18}/></button></div>
+            <p className="mb-3 text-xs leading-5 text-slate-400">仅影响此浏览器。隐藏的会话仍可在「其他会话」中找到。长按项目可以排序。</p>
+            {[...names].filter(([dir])=>dir!==otherThreads).map(([dir,name])=>{
+              const hidden = prefs.hidden.includes(dir);
+              return <button key={dir} className="flex w-full items-center gap-2 border-b border-slate-800 py-3 text-left"
+                onClick={()=>save({...prefs,hidden:hidden?prefs.hidden.filter(d=>d!==dir):[...prefs.hidden,dir]})}>
+                <span className="min-w-0 flex-1 truncate">{name}<small className="block truncate text-slate-500">{dir}</small></span>
+                <span className="text-xs text-sky-400">{hidden?'显示':'隐藏'}</span>
+              </button>;
+            })}
+            <form className="mt-4 flex gap-2" onSubmit={e=>{
+              e.preventDefault();
+              const dir=path.trim();
+              const existing=[...names.keys()].find(d=>pathKey(d)===pathKey(dir));
+              save({added:existing?prefs.added:[...prefs.added,dir],hidden:prefs.hidden.filter(d=>d!==existing)});
+              setPath('');
+            }}>
+              <input className="min-w-0 flex-1 rounded-lg bg-slate-950 p-2 text-xs" placeholder="输入电脑上的项目绝对路径" value={path} onChange={e=>setPath(e.target.value)}/>
+              <button className="rounded-lg bg-sky-400 px-3 py-2 text-xs text-slate-950 disabled:opacity-40" disabled={!/^(?:[a-z]:[\\/]|\/)/i.test(path.trim())}>添加项目</button>
+            </form>
+          </section>
+        </div>
+      )}
       {newPathModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
