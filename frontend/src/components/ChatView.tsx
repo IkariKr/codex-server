@@ -1,3 +1,5 @@
+import { AgentSummary, AgentContext, type ReadAgent } from './AgentSummary';
+import { isAgent } from '../agents';
 import { copyText } from '../utils/clipboard';
 import { UserBubble, InlineEdit, type EditControls } from './UserBubble';
 import { Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -13,7 +15,7 @@ import {
   Terminal,
   Wrench,
 } from 'lucide-react';
-import type { ThreadItem, TurnRecord } from '../types';
+import type { ThreadItem, ThreadSummary, TurnRecord } from '../types';
 import { workItems, workLabel } from '../workSummary';
 import { renderSafeMarkdown } from '../utils/markdown';
 import { fileClick, type FileTarget } from '../utils/files';
@@ -39,6 +41,8 @@ class PreviewBoundary extends Component<{ children: ReactNode; close: () => void
 }
 
 interface Props {
+  agentNames: ThreadSummary[];
+  readAgent: ReadAgent;
   threadId: string;
   turns: TurnRecord[];
   controls: EditControls;
@@ -231,6 +235,8 @@ function renderItem(item: ThreadItem) {
 
 function WorkSummary({ turn, items }: { turn: TurnRecord; items: ThreadItem[] }) {
   const [open, setOpen] = useState(false);
+  const [visited, setVisited] = useState(false);
+  const firstAgent = items.find(isAgent);
   const [now, setNow] = useState(Date.now);
   const firstSeen = useRef(now);
   const running = turn.status === 'inProgress';
@@ -245,13 +251,15 @@ function WorkSummary({ turn, items }: { turn: TurnRecord; items: ThreadItem[] })
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(value => !value)}
+        onClick={() => { setVisited(true); setOpen(value => !value); }}
         className="inline-flex min-h-10 items-center gap-1 rounded-md text-sm font-medium text-slate-400 transition-colors hover:text-slate-100 focus-visible:outline-sky-400"
       >
         <span className="tabular-nums">{workLabel(turn, now, firstSeen.current)}</span>
         <ChevronRight aria-hidden className={`h-4 w-4 transition-transform ${open ? 'rotate-90' : ''}`} />
       </button>
-      {open && <div className="space-y-3 border-l border-slate-700 pl-3">{items.map(renderItem)}</div>}
+      {visited && <div hidden={!open} className="space-y-3 border-l border-slate-700 pl-3">{items.map(item => item === firstAgent
+        ? <AgentSummary key="agents" items={items} />
+        : isAgent(item) ? null : renderItem(item))}</div>}
     </div>
   );
 }
@@ -274,8 +282,8 @@ function TurnItems({ turn, controls }: { turn: TurnRecord; controls: EditControl
   });
 }
 
-export function ChatView({ threadId, turns, livePlan, sendSequence, pending, controls }: Props) {
-  const [file, setFile] = useState<FileTarget | null>(null);
+export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sendSequence, pending, controls }: Props) {
+  const [file, setFile] = useState<(FileTarget & { sourceThread?: string }) | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickBottomRef = useRef(true);
 
@@ -296,7 +304,7 @@ export function ChatView({ threadId, turns, livePlan, sendSequence, pending, con
   }, [turns, livePlan, sendSequence]);
 
   return (
-    <>
+    <AgentContext.Provider value={{threads:agentNames, read:readAgent, render:renderItem, show:(id,target) => setFile({...target,sourceThread:id})}}>
     <div ref={scrollRef} onClick={event => fileClick(event, setFile)} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
       <div className="mx-auto max-w-3xl space-y-5">
         {turns.length === 0 && !pending.length && !controls.draft && (
@@ -348,9 +356,9 @@ export function ChatView({ threadId, turns, livePlan, sendSequence, pending, con
     </div>
     {file && <PreviewBoundary close={() => setFile(null)}>
       <Suspense fallback={<div role="status" className="fixed bottom-16 left-4">正在打开文件…</div>}>
-        <FileViewer threadId={threadId} initial={file} onClose={() => setFile(null)} />
+        <FileViewer threadId={file.sourceThread || threadId} initial={file} onClose={() => setFile(null)} />
       </Suspense>
     </PreviewBoundary>}
-    </>
+    </AgentContext.Provider>
   );
 }

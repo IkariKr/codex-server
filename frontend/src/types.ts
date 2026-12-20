@@ -7,6 +7,7 @@ export type ThreadStatus =
   | { type: 'systemError' };
 
 export interface ThreadSummary {
+  agentNickname?: string | null;
   id: string;
   preview: string;
   name?: string | null;
@@ -40,6 +41,16 @@ export type UserInputPart =
 export interface ThreadItem {
   id: string;
   type: string;
+  // subAgentActivity and collabAgentToolCall
+  kind?: string;
+  startedAtMs?: number | null;
+  completedAtMs?: number | null;
+  agentThreadId?: string;
+  agentPath?: string;
+  agentNickname?: string | null;
+  receiverThreadIds?: string[];
+  agentsStates?: Record<string, { status: string; message?: string | null }>;
+  message?: string | null;
   // userMessage
   content?: UserInputPart[];
   phase?: string | null;

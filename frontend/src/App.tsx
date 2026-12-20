@@ -954,6 +954,13 @@ export function App() {
             </>}
           </main>
         ) : <ChatView
+          agentNames={threads}
+          readAgent={async threadId => {
+            const client = clientRef.current;
+            if (!client) throw new Error('Disconnected');
+            const result = await client.rpc<{thread: ThreadSummary}>('thread/read', {threadId, includeTurns:true});
+            return result.thread;
+          }}
           key={activeThreadId}
           threadId={activeThreadId}
           sendSequence={sent.threadId === activeThreadId ? sent.sequence : 0}

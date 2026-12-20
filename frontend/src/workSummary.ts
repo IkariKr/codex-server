@@ -1,6 +1,6 @@
 import type { TurnRecord } from './types';
 
-const tools = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'webSearch', 'reasoning']);
+const tools = new Set(['subAgentActivity', 'collabAgentToolCall', 'commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'webSearch', 'reasoning']);
 
 export function workItems(turn: TurnRecord) {
   if (!turn.items.some(item => tools.has(item.type))) return [];
