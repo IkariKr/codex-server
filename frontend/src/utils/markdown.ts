@@ -1,5 +1,25 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
+import { parseFileLink } from './files';
+
+marked.use({
+  tokenizer: {
+    link(src) {
+      // Allow spaces in generated file destinations without modifying code blocks.
+      const match = /^\[([^\]\n]+)\]\(([^<>\n()]+)\)/.exec(src);
+      if (!match || !/[ \\]/.test(match[2]) || /["']$/.test(match[2]) || !parseFileLink(match[2])) return false;
+      return { type: 'link', raw: match[0], href: match[2], text: match[1],
+        tokens: this.lexer.inlineTokens(match[1]) };
+    },
+  },
+  renderer: {
+    link(token) {
+      if (!token.href.startsWith('#') && !parseFileLink(token.href)) return false;
+      return '<a href="#local-file=' + encodeURIComponent(token.href.replace(/[\uD800-\uDFFF]/gu, '\uFFFD')) + '">' +
+        this.parser.parseInline(token.tokens) + '</a>';
+    },
+  },
+});
 
 marked.setOptions({
   breaks: true,
@@ -9,7 +29,8 @@ marked.setOptions({
 export function renderSafeMarkdown(text: string): string {
   const html = marked.parse(text || '', { async: false });
   return DOMPurify.sanitize(typeof html === 'string' ? html : '', {
-    FORBID_TAGS: ['img', 'video', 'audio', 'source', 'iframe', 'object', 'embed'],
+    FORBID_ATTR: ['style'],
+    FORBID_TAGS: ['style', 'link', 'img', 'video', 'audio', 'source', 'iframe', 'object', 'embed'],
   });
 }
 

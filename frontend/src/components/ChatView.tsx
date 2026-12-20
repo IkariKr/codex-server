@@ -1,6 +1,6 @@
 import { copyText } from '../utils/clipboard';
 import { UserBubble, InlineEdit, type EditControls } from './UserBubble';
-import { useEffect, useRef, useState } from 'react';
+import { Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Brain,
@@ -16,8 +16,30 @@ import {
 import type { ThreadItem, TurnRecord } from '../types';
 import { workItems, workLabel } from '../workSummary';
 import { renderSafeMarkdown } from '../utils/markdown';
+import { fileClick, type FileTarget } from '../utils/files';
+
+const FileViewer = lazy(() => import('./FileViewer').then(m => ({ default: m.FileViewer })));
+
+class PreviewBoundary extends Component<{ children: ReactNode; close: () => void }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div role="alert" className="fixed inset-x-4 top-20 z-50 mx-auto flex max-w-md items-center gap-3 rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm shadow-xl">
+        文件预览加载失败，请检查网络后刷新页面。
+        <button type="button" className="shrink-0 p-2 text-sky-300" onClick={this.props.close}>关闭</button>
+      </div>
+    );
+  }
+}
 
 interface Props {
+  threadId: string;
   turns: TurnRecord[];
   controls: EditControls;
   sendSequence: number;
@@ -252,7 +274,8 @@ function TurnItems({ turn, controls }: { turn: TurnRecord; controls: EditControl
   });
 }
 
-export function ChatView({ turns, livePlan, sendSequence, pending, controls }: Props) {
+export function ChatView({ threadId, turns, livePlan, sendSequence, pending, controls }: Props) {
+  const [file, setFile] = useState<FileTarget | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickBottomRef = useRef(true);
 
@@ -273,7 +296,8 @@ export function ChatView({ turns, livePlan, sendSequence, pending, controls }: P
   }, [turns, livePlan, sendSequence]);
 
   return (
-    <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+    <>
+    <div ref={scrollRef} onClick={event => fileClick(event, setFile)} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
       <div className="mx-auto max-w-3xl space-y-5">
         {turns.length === 0 && !pending.length && !controls.draft && (
           <div className="py-16 text-center text-sm text-slate-500">
@@ -322,5 +346,11 @@ export function ChatView({ turns, livePlan, sendSequence, pending, controls }: P
         )}
       </div>
     </div>
+    {file && <PreviewBoundary close={() => setFile(null)}>
+      <Suspense fallback={<div role="status" className="fixed bottom-16 left-4">正在打开文件…</div>}>
+        <FileViewer threadId={threadId} initial={file} onClose={() => setFile(null)} />
+      </Suspense>
+    </PreviewBoundary>}
+    </>
   );
 }

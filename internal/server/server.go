@@ -115,6 +115,9 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) registerRoutes() {
+	for _, op := range []string{"read", "download"} {
+		s.mux.HandleFunc("POST /api/files/"+op, s.requireSameOrigin(s.requireAuth(s.requireJSONContentType(s.handleWorkspaceFile))))
+	}
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/status", s.requireAuth(s.handleStatus))
 	s.mux.HandleFunc("GET /api/auth/status", s.handleAuthStatus)

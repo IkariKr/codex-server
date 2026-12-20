@@ -955,6 +955,7 @@ export function App() {
           </main>
         ) : <ChatView
           key={activeThreadId}
+          threadId={activeThreadId}
           sendSequence={sent.threadId === activeThreadId ? sent.sequence : 0}
           turns={activeTurns}
           controls={controls}
