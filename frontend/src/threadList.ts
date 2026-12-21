@@ -39,7 +39,7 @@ export function pathKey(path: string) {
 }
 
 export function projectGroups(list: ThreadSummary[], catalog: Catalog | null, added: string[],
-  hidden: string[], order: string[], search: string, archived: boolean) {
+  hidden: string[], order: string[], search: string, archived: boolean, pins: string[] = []) {
   const q = search.trim().toLowerCase();
   const roots = new Map<string,string>();
   const names = new Map<string,string>();
@@ -67,6 +67,10 @@ export function projectGroups(list: ThreadSummary[], catalog: Catalog | null, ad
   const rank = [...new Set([...order, ...names.keys()])];
   const rows = sortProjects(groups,rank);
   if (others.length) rows.push([otherThreads, others.sort((a,b)=>b.updatedAt-a.updatedAt)]);
+  if (pins.length) {
+    const pinned = new Set(pins);
+    for (const [, items] of rows) items.sort((a,b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)));
+  }
   names.set(otherThreads,'其他会话');
   return {rows,names};
 }

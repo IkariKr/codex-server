@@ -46,3 +46,9 @@ test('local additions, empty projects and manual order',()=>{
  assert.deepEqual(view.rows.map(([dir])=>dir),['D:/B','D:/Main','D:/Main/tmp']);
  assert.equal(view.rows[2][1].length,1);
 });
+
+test('pin stays inside project and preserves recency for unpinned threads',()=>{
+ const list=[rows[0],{...rows[0],id:'new',updatedAt:9},{...rows[0],id:'mid',updatedAt:5}];
+ const view=projectGroups(list,catalog,[],[],[],'',false,['a']);
+ assert.deepEqual(view.rows[0][1].map(t=>t.id),['a','new','mid']);
+});

@@ -8,7 +8,7 @@ import type { Edit, EditControls } from './components/UserBubble';
 import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
 import { asyncPrompts, formatAnswers } from './asyncPrompts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LogOut, Menu, Wifi, WifiOff } from 'lucide-react';
+import { LogOut, Menu } from 'lucide-react';
 import { CodexWSClient, getAuthStatus, logout, UnauthorizedError, type Envelope, type RPCError } from './api/client';
 import { ApprovalModal } from './components/ApprovalModal';
 import { ChatView } from './components/ChatView';
@@ -28,7 +28,23 @@ import type {
 } from './types';
 import { folderLabel } from './utils/markdown';
 
+import { ThreadMenu } from './components/ThreadMenu';
+
+type Receipt = {revision:string; firstUnread:unknown};
+type Receipts = Record<string,Receipt>;
+const pinKey = 'codex.pins';
+
 export function App() {
+  const [receipts,setReceipts] = useState<Receipts>({});
+  const [pins,setPins] = useState<string[]>(() => {
+    try {
+      const list = JSON.parse(localStorage.getItem(pinKey) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch { return []; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(pinKey, JSON.stringify(pins)); } catch { /* session only */ }
+  }, [pins]);
   const [authState, setAuthState] = useState<'loading' | 'login' | 'ready'>('loading');
   const [authEnabled, setAuthEnabled] = useState(false);
   const [status, setStatus] = useState<ServerStatus>({
@@ -145,12 +161,12 @@ export function App() {
     setPageError(false);
     try {
       const [activeRes, archRes, modelsRes, desktop] = await Promise.all([
-        client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
+        client.rpc<{ data: ThreadSummary[]; readStates?: Receipts; nextCursor?: string | null }>('thread/list', {
           sortKey: 'updated_at',
           archived: false,
           limit: 100,
         }),
-        client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
+        client.rpc<{ data: ThreadSummary[]; readStates?: Receipts; nextCursor?: string | null }>('thread/list', {
           sortKey: 'updated_at',
           archived: true,
           limit: 50,
@@ -160,6 +176,7 @@ export function App() {
           .then(r => r.ok ? r.json() as Promise<Catalog | null> : null).catch(() => null),
       ]);
       if (client !== clientRef.current || version !== generation.current) return;
+      setReceipts(prev => ({...prev,...activeRes.readStates,...archRes.readStates}));
       if (desktop) setCatalog(desktop);
       setThreads(mergeThreads([], activeRes?.data || []));
       setThreadsCursor(activeRes?.nextCursor || null);
@@ -294,6 +311,14 @@ export function App() {
         return;
       }
 
+      if (m === 'thread/readState/changed' && p.threadId && p.readState) {
+        setReceipts(prev => ({...prev,[p.threadId]:p.readState}));
+        return;
+      }
+      if (m === 'thread/deleted' && p.threadId) {
+        setArchivedThreads(prev => prev.filter(t => t.id !== p.threadId));
+        setPins(prev => prev.filter(id => id !== p.threadId));
+      }
       if (m === 'thread/name/updated' && p.threadId) {
         setThreads((prev) =>
           prev.map((t) => (t.id === p.threadId ? { ...t, name: p.threadName ?? t.name } : t)),
@@ -467,12 +492,32 @@ export function App() {
     if (activeThreadId) rememberThread(activeThreadId);
   }, [activeThreadId]);
 
+  function leaveThread(id:string) {
+    if (activeThreadRef.current !== id) return;
+    rememberThread(null);
+    setSidebarOpen(true);
+    setActiveThreadId(null);
+  }
+
+  async function markThread(threadId:string, unread:boolean) {
+    const client = clientRef.current;
+    if (!client) throw new Error('连接已断开');
+    const state = receipts[threadId] ?? (await client.rpc<{readState?:Receipt}>('thread/read',{threadId,includeTurns:false})).readState;
+    if (!state) throw new Error('此会话暂不支持未读标记');
+    const {readState} = await client.rpc<{readState:Receipt}>('thread/readState/update',{
+      threadId,expectedRevision:state.revision,operation:{type:unread?'unread':'read'},
+    });
+    setReceipts(prev => ({...prev,[threadId]:readState}));
+    if (unread) leaveThread(threadId);
+  }
+
   const handleSelectThread = async (threadId: string) => {
     startup.current = false;
     setLanding('ready');
     setActiveThreadId(threadId);
     if (clientRef.current) {
       await loadThreadHistory(clientRef.current, threadId, true);
+      if (receipts[threadId]?.firstUnread) void markThread(threadId,false).catch(console.warn);
     }
   };
 
@@ -628,13 +673,14 @@ export function App() {
     setPageError(false);
     setLoadingList(true);
     try {
-      const res = await client.rpc<{ data: ThreadSummary[]; nextCursor?: string | null }>('thread/list', {
+      const res = await client.rpc<{ data: ThreadSummary[]; readStates?: Receipts; nextCursor?: string | null }>('thread/list', {
           sortKey: 'updated_at',
         archived,
         limit: archived ? 50 : 100,
         cursor,
       });
       if (version !== generation.current || client !== clientRef.current) return;
+      if (res.readStates) setReceipts(prev => ({...prev,...res.readStates}));
       if (res.nextCursor === cursor) throw new Error('Stalled pagination');
       const more = res?.data || [];
       if (archived) {
@@ -864,6 +910,7 @@ export function App() {
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#0b0f17] text-slate-100">
       <Sidebar
+        pins={pins} receipts={receipts}
         catalog={catalog}
         pageError={pageError}
         newPathModal={newPathModal}
@@ -919,18 +966,34 @@ export function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                effectiveConnected
-                  ? 'bg-emerald-500/15 text-emerald-300'
-                  : 'bg-rose-500/15 text-rose-300'
-              }`}
-              title={status.lastError || status.upstreamUrl}
-            >
-              {effectiveConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-              <span className="hidden sm:inline">{effectiveConnected ? 'Connected' : 'Reconnecting'}</span>
-            </span>
-
+            {!effectiveConnected && <span className="text-xs text-rose-300">重新连接中</span>}
+            {activeThread && <ThreadMenu key={activeThread.id} thread={activeThread} turns={activeTurns}
+              archived={archivedThreads.some(t => t.id === activeThread.id)}
+              pinned={pins.includes(activeThread.id)} unread={!!receipts[activeThread.id]?.firstUnread}
+              connected={effectiveConnected} running={isTurnActive || activeThread.status?.type === 'active'}
+              pin={() => setPins(prev => prev.includes(activeThread.id)
+                ? prev.filter(id => id !== activeThread.id) : [...prev,activeThread.id])}
+              mark={() => markThread(activeThread.id,!receipts[activeThread.id]?.firstUnread)}
+              archive={() => handleArchiveThread(activeThread.id,archivedThreads.some(t => t.id === activeThread.id))}
+              fork={() => handleForkThread(activeThread.id)}
+              rename={async name => {
+                const threadId = activeThread.id;
+                if (!clientRef.current) throw new Error('连接已断开');
+                await clientRef.current.rpc('thread/name/set',{threadId,name});
+                const update = (rows:ThreadSummary[]) => rows.map(t => t.id === threadId ? {...t,name} : t);
+                setThreads(update);
+                setArchivedThreads(update);
+              }}
+              remove={async () => {
+                const threadId = activeThread.id;
+                if (!clientRef.current) throw new Error('连接已断开');
+                await clientRef.current.rpc('thread/delete',{threadId});
+                setThreads(prev => prev.filter(t => t.id !== threadId));
+                setArchivedThreads(prev => prev.filter(t => t.id !== threadId));
+                setPins(prev => prev.filter(id => id !== threadId));
+                leaveThread(threadId);
+              }}
+            />}
             {authEnabled && (
               <button
                 type="button"

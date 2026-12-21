@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useProjectOrder } from '../useProjectOrder';
 import { projectGroups, otherThreads, pathKey, type Catalog } from '../threadList';
 import { useEffect, useMemo, useState } from 'react';
-import { Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { Pin, Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { ThreadSummary } from '../types';
 import { folderLabel, formatRelativeTime } from '../utils/markdown';
 
@@ -19,6 +19,8 @@ interface Props {
   catalog: Catalog | null;
   pageError: boolean;
   threads: ThreadSummary[];
+  pins: string[];
+  receipts: Record<string, {firstUnread: unknown}>;
   archivedThreads: ThreadSummary[];
   activeThreadId: string | null;
   newPathModal: boolean;
@@ -41,7 +43,7 @@ interface Props {
 export function Sidebar({
   catalog, pageError,
   threads,
-  archivedThreads,
+  pins, receipts, archivedThreads,
   activeThreadId,
   newPathModal, setNewPathModal, open,
   loading,
@@ -74,8 +76,8 @@ export function Sidebar({
     try { localStorage.setItem(prefKey,JSON.stringify(next)); } catch { /* session only */ }
   };
   const {rows:grouped,names} = useMemo(() =>
-    projectGroups(list,catalog,prefs.added,prefs.hidden,projects.order,query,showArchived),
-    [list,catalog,prefs,projects.order,query,showArchived]);
+    projectGroups(list,catalog,prefs.added,prefs.hidden,projects.order,query,showArchived,pins),
+    [list,catalog,prefs,projects.order,query,showArchived,pins]);
   const more = showArchived ? hasMoreArchived : hasMoreThreads;
   // Desktop assignments can differ from cwd. Index summaries only while the list is visible.
   useEffect(() => {
@@ -293,6 +295,8 @@ export function Sidebar({
                                 <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
                               )
                             )}
+                            {pins.includes(t.id) && <Pin size={12} aria-label="已置顶" className="shrink-0 text-slate-400"/>}
+                            {!!receipts[t.id]?.firstUnread && <span aria-label="未读" className="size-2 shrink-0 rounded-full bg-sky-400"/>}
                             <span className="min-w-0 truncate text-xs">{label}{other && <small className="block truncate text-slate-500">{folderLabel(t.cwd)}</small>}</span>
                             {waitingInput && (
                               <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">

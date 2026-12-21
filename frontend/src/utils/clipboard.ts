@@ -8,7 +8,7 @@ export async function copyText(text: string) {
     field.value = text;
     field.readOnly = true;
     field.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
-    document.body.append(field);
+    (document.querySelector('dialog[open]') ?? document.body).append(field);
     try {
       field.select();
       field.setSelectionRange(0, text.length);
