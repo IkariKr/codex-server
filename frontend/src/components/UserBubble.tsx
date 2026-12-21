@@ -1,6 +1,7 @@
 import { t } from '../i18n.ts';
 import { copyText } from '../utils/clipboard';
-import { useRef, useState } from 'react';
+import { renderSafeMarkdown } from '../utils/markdown';
+import { useMemo, useRef, useState } from 'react';
 import { Check, Copy, Pencil, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ThreadItem, TurnRecord } from '../types';
 import { messageParts } from '../messageEdit';
@@ -29,13 +30,14 @@ export function UserBubble({ item, turn, controls }: {
 }) {
   const [result, setResult] = useState('');
   const { text, images, fileLabels: labels } = messageParts(item);
+  const html = useMemo(() => text && renderSafeMarkdown(text, 'user'), [text]);
   const first = turn?.items.find(i => i.type === 'userMessage') === item;
   const action = 'inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-slate-800 hover:text-white disabled:opacity-40';
   return (
     <div className="group/message flex flex-col items-end">
       <MessageImages images={images} />
       {(text || labels.length > 0) && <div className="max-w-[88%] rounded-2xl rounded-br-sm border border-sky-500/25 bg-sky-500/15 px-3.5 py-2.5 text-sm text-slate-100 sm:max-w-[78%]">
-        <div className="whitespace-pre-wrap break-words">{text}</div>
+        {html && <div className="prose-codex leading-relaxed" dangerouslySetInnerHTML={{ __html: html }} />}
         {labels.map((label, i) => <div key={i} className="break-all text-xs text-sky-300">{label}</div>)}
       </div>}
       {(text || first) && <div className="flex items-center text-slate-400 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/message:opacity-100 focus-within:opacity-100">
