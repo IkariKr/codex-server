@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { parseFileLink } from './files';
@@ -52,8 +53,8 @@ export function folderLabel(cwd: string): string {
 export function formatRelativeTime(unixSeconds: number): string {
   if (!unixSeconds) return '';
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - unixSeconds);
-  if (diff < 60) return `${diff}s`;
-  if (diff < 3600) return `${Math.floor(diff / 60)}m`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
-  return `${Math.floor(diff / 86400)}d`;
+  if (diff < 60) return t('files.s', { n: diff });
+  if (diff < 3600) return t('files.m', { n: Math.floor(diff / 60) });
+  if (diff < 86400) return t('files.h', { n: Math.floor(diff / 3600) });
+  return t('files.d', { n: Math.floor(diff / 86400) });
 }

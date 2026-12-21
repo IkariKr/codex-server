@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { findLastThread, lastThread, rememberThread } from './startup';
 import { contextUsage, type ContextUsage } from './contextUsage';
 import { hydrateLive, reconcileTurns } from './threadSync';
@@ -501,9 +502,9 @@ export function App() {
 
   async function markThread(threadId:string, unread:boolean) {
     const client = clientRef.current;
-    if (!client) throw new Error('连接已断开');
+    if (!client) throw new Error(tr('core.offline'));
     const state = receipts[threadId] ?? (await client.rpc<{readState?:Receipt}>('thread/read',{threadId,includeTurns:false})).readState;
-    if (!state) throw new Error('此会话暂不支持未读标记');
+    if (!state) throw new Error(tr('core.noRead'));
     const {readState} = await client.rpc<{readState:Receipt}>('thread/readState/update',{
       threadId,expectedRevision:state.revision,operation:{type:unread?'unread':'read'},
     });
@@ -538,7 +539,7 @@ export function App() {
         setActiveThreadId(res.thread.id);
       }
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to start thread');
+      alert(err instanceof Error ? err.message : tr('core.startError'));
     }
   };
 
@@ -554,7 +555,7 @@ export function App() {
         setActiveThreadId(null);
       }
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Archive operation failed');
+      alert(err instanceof Error ? err.message : tr('core.archiveError'));
     }
   };
 
@@ -574,7 +575,7 @@ export function App() {
         setActiveThreadId(res.thread.id);
       }
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Fork failed');
+      alert(err instanceof Error ? err.message : tr('core.forkError'));
     }
   };
 
@@ -681,7 +682,7 @@ export function App() {
       });
       if (version !== generation.current || client !== clientRef.current) return;
       if (res.readStates) setReceipts(prev => ({...prev,...res.readStates}));
-      if (res.nextCursor === cursor) throw new Error('Stalled pagination');
+      if (res.nextCursor === cursor) throw new Error(tr('core.stalled'));
       const more = res?.data || [];
       if (archived) {
         setArchivedThreads((prev) => mergeThreads(prev, more));
@@ -699,7 +700,7 @@ export function App() {
 
   const handleApprovalRespond = async (id: unknown, result: unknown, epoch?: number, rpcError?: RPCError) => {
     const client = clientRef.current;
-    if (!client) throw new Error('Not connected');
+    if (!client) throw new Error(tr('core.notConnected'));
     await client.respondServerRequest(id, result, epoch, rpcError);
     const k = `${epoch ?? 0}:${JSON.stringify(id)}`;
     setPendingRequests((prev) => prev.filter((x) => x.key !== k));
@@ -796,7 +797,7 @@ export function App() {
         const read = async () => {
           const { thread } = await client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: true });
           if (thread.id !== threadId || thread.status?.type === 'active' || activeThreadRef.current !== threadId)
-            throw new Error('会话已切换或正在运行，请重新检查。');
+            throw new Error(tr('core.changed'));
           assertHistory(rolledBack ? prefix : turns, thread.turns);
           return thread;
         };
@@ -825,7 +826,7 @@ export function App() {
         setEdit(undefined);
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
-        setEdit({ ...edit, rolledBack, busy: false, error: (rolledBack ? '已回退，重试只会重新发送。' : '') + detail });
+        setEdit({ ...edit, rolledBack, busy: false, error: (rolledBack ? tr('core.rolled') : '') + detail });
       }
     },
   };
@@ -893,12 +894,12 @@ export function App() {
     (!decision || (!isTurnActive && !controls.draft && !modalRequests.length));
   const asyncPrompt = asyncRequests.find(r => r === activeUserInputRequests[0]);
   const composerBlockedReason =
-    !asyncPrompt && showPrompt ? 'Answer the question above (or skip) to continue...' : undefined;
+    !asyncPrompt && showPrompt ? tr('core.answer') : undefined;
 
   if (authState === 'loading') {
     return (
       <div className="flex h-full items-center justify-center text-sm text-slate-400">
-        Connecting...
+        {tr('core.connecting')}
       </div>
     );
   }
@@ -938,13 +939,14 @@ export function App() {
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
+              aria-label={tr('core.openSidebar')}
               onClick={() => setSidebarOpen(true)}
               className="relative rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 lg:hidden"
             >
               <Menu className="h-5 w-5" />
               {otherWaitingCount > 0 && (
                 <span
-                  title={`${otherWaitingCount} conversation(s) waiting for your input`}
+                  title={tr('core.waitingCount', {count: otherWaitingCount})}
                   className="absolute -top-0.5 -right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-sky-500 px-1 text-[10px] font-semibold text-slate-950"
                 >
                   {otherWaitingCount}
@@ -954,7 +956,7 @@ export function App() {
             <div className="min-w-0">
               <div className="truncate text-sm font-medium text-slate-100">
                 {activeThread
-                  ? (activeThread.name || activeThread.preview || 'Conversation').replace(/\s+/g, ' ').trim()
+                  ? (activeThread.name || activeThread.preview || tr('core.chat')).replace(/\s+/g, ' ').trim()
                   : 'Codex Server'}
               </div>
               {activeThread && (
@@ -966,7 +968,7 @@ export function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {!effectiveConnected && <span className="text-xs text-rose-300">重新连接中</span>}
+            {!effectiveConnected && <span className="text-xs text-rose-300">{tr('core.reconnect')}</span>}
             {activeThread && <ThreadMenu key={activeThread.id} thread={activeThread} turns={activeTurns}
               archived={archivedThreads.some(t => t.id === activeThread.id)}
               pinned={pins.includes(activeThread.id)} unread={!!receipts[activeThread.id]?.firstUnread}
@@ -978,7 +980,7 @@ export function App() {
               fork={() => handleForkThread(activeThread.id)}
               rename={async name => {
                 const threadId = activeThread.id;
-                if (!clientRef.current) throw new Error('连接已断开');
+                if (!clientRef.current) throw new Error(tr('core.offline'));
                 await clientRef.current.rpc('thread/name/set',{threadId,name});
                 const update = (rows:ThreadSummary[]) => rows.map(t => t.id === threadId ? {...t,name} : t);
                 setThreads(update);
@@ -986,7 +988,7 @@ export function App() {
               }}
               remove={async () => {
                 const threadId = activeThread.id;
-                if (!clientRef.current) throw new Error('连接已断开');
+                if (!clientRef.current) throw new Error(tr('core.offline'));
                 await clientRef.current.rpc('thread/delete',{threadId});
                 setThreads(prev => prev.filter(t => t.id !== threadId));
                 setArchivedThreads(prev => prev.filter(t => t.id !== threadId));
@@ -1001,7 +1003,7 @@ export function App() {
                   rememberThread(null);
                   window.location.reload();
                 })}
-                title="Sign out"
+                title={tr('core.logout')}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
               >
                 <LogOut className="h-4 w-4" />
@@ -1013,20 +1015,20 @@ export function App() {
         {!activeThreadId ? (
           <main className="flex flex-1 flex-col items-center justify-center gap-4 px-5 text-center">
             {!effectiveConnected || landing === 'loading' ? (
-              <p role="status" className="animate-pulse text-sm text-slate-400">{effectiveConnected ? '正在加载会话…' : '正在连接 Codex…'}</p>
+              <p role="status" className="animate-pulse text-sm text-slate-400">{effectiveConnected ? tr('core.loading') : tr('core.connectingCodex')}</p>
             ) : <>
-              <h2 className="text-lg font-semibold">{landing === 'error' ? '会话加载失败' : threads.length || archivedThreads.length ? '继续对话' : '开始第一个会话'}</h2>
-              <p className="text-sm text-slate-400">{threads.length || archivedThreads.length ? '从列表中选择会话，或在项目中开始新对话。' : '新建会话时，请填写电脑上的项目目录。'}</p>
+              <h2 className="text-lg font-semibold">{landing === 'error' ? tr('core.failedLoad') : threads.length || archivedThreads.length ? tr('core.resume') : tr('core.first')}</h2>
+              <p className="text-sm text-slate-400">{threads.length || archivedThreads.length ? tr('core.selectHint') : tr('core.firstHint')}</p>
               <div className="flex flex-wrap justify-center gap-3 text-sm">
                 {landing === 'error' && <button className="px-3 text-sky-300" onClick={() => {
                   setLanding('loading');
                   if (clientRef.current) void loadThreadsAndModels(clientRef.current);
-                }}>重试</button>}
+                }}>{tr('core.retry')}</button>}
                 <button className="rounded-xl border border-slate-700 px-4 py-3" onClick={() => {
                   setSidebarOpen(true);
                   if (window.matchMedia('(min-width: 1024px)').matches) document.getElementById('thread-search')?.focus();
-                }}>选择会话</button>
-                <button className="rounded-xl bg-sky-400 px-4 py-3 font-medium text-slate-950" onClick={() => setNewPathModal(true)}>新建会话</button>
+                }}>{tr('core.select')}</button>
+                <button className="rounded-xl bg-sky-400 px-4 py-3 font-medium text-slate-950" onClick={() => setNewPathModal(true)}>{tr('core.new')}</button>
               </div>
             </>}
           </main>
@@ -1034,7 +1036,7 @@ export function App() {
           agentNames={threads}
           readAgent={async threadId => {
             const client = clientRef.current;
-            if (!client) throw new Error('Disconnected');
+            if (!client) throw new Error(tr('core.offline'));
             const result = await client.rpc<{thread: ThreadSummary}>('thread/read', {threadId, includeTurns:true});
             return result.thread;
           }}
@@ -1064,20 +1066,20 @@ export function App() {
                 implementing.current.add(decision.key);
                 try {
                   const client = clientRef.current;
-                  if (!client || !effectiveConnected || !selectedModel) throw new Error('连接或模型不可用，请检查后再试。');
+                  if (!client || !effectiveConnected || !selectedModel) throw new Error(tr('core.modelError'));
                   const { thread } = await client.rpc<{ thread: ThreadSummary }>('thread/read', {
                     threadId: activeThreadId, includeTurns: true,
                   });
                   if (activeThreadRef.current !== activeThreadId || thread.id !== activeThreadId ||
                       completedPlan(thread.turns || [], planTurn) !== plan) {
-                    throw new Error('计划已变化，请重新查看会话。');
+                    throw new Error(tr('core.planChanged'));
                   }
                   setMode('default');
                   try {
                     await handleSend('PLEASE IMPLEMENT THIS PLAN:\n' + plan, [], undefined, 'default');
                   } catch {
                     await loadThreadHistory(client, activeThreadId);
-                    throw new Error('未收到发送确认，请先检查会话记录，避免重复实施。');
+                    throw new Error(tr('core.noAck'));
                   }
                 } finally {
                   implementing.current.delete(decision.key);
@@ -1087,7 +1089,7 @@ export function App() {
               if (!asyncPrompt) return handleApprovalRespond(id, result, epoch);
               const text = formatAnswers(asyncPrompt.params.questions, result);
               if (text) {
-                if (!effectiveConnected || !clientRef.current) throw new Error('Disconnected');
+                if (!effectiveConnected || !clientRef.current) throw new Error(tr('core.offline'));
                 await handleSend(text, []);
               }
               setDismissed(prev => new Set(prev).add(asyncPrompt.key));
@@ -1111,7 +1113,7 @@ export function App() {
             onModeChange={setMode}
             cwd={activeThread?.cwd}
             rpc={async (method, params) => {
-              if (!clientRef.current) throw new Error('连接已断开');
+              if (!clientRef.current) throw new Error(tr('core.offline'));
               return clientRef.current.rpc(method, params);
             }}
             onSend={(text, files, skills, plan) => handleSend(text, files, undefined, plan ? 'plan' : mode, skills)}

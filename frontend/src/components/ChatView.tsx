@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { AgentSummary, AgentContext, type ReadAgent } from './AgentSummary';
 import { isAgent } from '../agents';
 import { copyText } from '../utils/clipboard';
@@ -20,6 +21,17 @@ import { workItems, workLabel } from '../workSummary';
 import { renderSafeMarkdown } from '../utils/markdown';
 import { fileClick, type FileTarget } from '../utils/files';
 
+function toolStatus(status?: string | null) {
+  switch (status) {
+    case 'inProgress':
+    case 'running': return t('files.running');
+    case 'completed': return t('files.completed');
+    case 'failed': return t('files.failure');
+    case 'declined': return t('files.declined');
+    default: return status || undefined;
+  }
+}
+
 const FileViewer = lazy(() => import('./FileViewer').then(m => ({ default: m.FileViewer })));
 
 class PreviewBoundary extends Component<{ children: ReactNode; close: () => void }> {
@@ -33,8 +45,8 @@ class PreviewBoundary extends Component<{ children: ReactNode; close: () => void
     if (!this.state.failed) return this.props.children;
     return (
       <div role="alert" className="fixed inset-x-4 top-20 z-50 mx-auto flex max-w-md items-center gap-3 rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm shadow-xl">
-        文件预览加载失败，请检查网络后刷新页面。
-        <button type="button" className="shrink-0 p-2 text-sky-300" onClick={this.props.close}>关闭</button>
+        {t('files.boundary')}
+        <button type="button" className="shrink-0 p-2 text-sky-300" onClick={this.props.close}>{t('files.close')}</button>
       </div>
     );
   }
@@ -67,11 +79,11 @@ function CopyBtn({ text }: { text: string }) {
           setTimeout(() => setFailed(false), 1500);
         }
       }}
-      title="Copy"
+      title={t('files.copy')}
       className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-100"
     >
       {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-      <span>{failed ? 'Copy failed' : copied ? 'Copied' : 'Copy'}</span>
+      <span>{failed ? t('files.copyFailed') : copied ? t('files.copied') : t('files.copy')}</span>
     </button>
   );
 }
@@ -138,7 +150,7 @@ function renderItem(item: ThreadItem) {
       const body = [summaryText, item.text || ''].filter(Boolean).join('\n\n');
       if (!body.trim()) return null;
       return (
-        <CollapsibleTool key={item.id} icon={<Brain className="h-3.5 w-3.5 text-violet-400" />} title="Reasoning">
+        <CollapsibleTool key={item.id} icon={<Brain className="h-3.5 w-3.5 text-violet-400" />} title={t('files.reasoning')}>
           <pre className="whitespace-pre-wrap break-words font-sans text-xs text-slate-300">{body}</pre>
         </CollapsibleTool>
       );
@@ -147,18 +159,18 @@ function renderItem(item: ThreadItem) {
     case 'commandExecution': {
       const badge =
         typeof item.exitCode === 'number'
-          ? `exit ${item.exitCode}`
-          : item.status || 'running';
+          ? t('files.exit', { code: item.exitCode })
+          : toolStatus(item.status) || t('files.running');
       return (
         <CollapsibleTool
           key={item.id}
           icon={<Terminal className="h-3.5 w-3.5 text-emerald-400" />}
-          title={item.command || 'Command'}
+          title={item.command || t('files.command')}
           badge={badge}
         >
-          {item.cwd && <div className="mb-1.5 font-mono text-[10px] text-slate-500">cwd: {item.cwd}</div>}
+          {item.cwd && <div className="mb-1.5 font-mono text-[10px] text-slate-500">{t('files.cwd', { path: item.cwd })}</div>}
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-slate-200">
-            {item.aggregatedOutput || '(no output)'}
+            {item.aggregatedOutput || t('files.noOutput')}
           </pre>
         </CollapsibleTool>
       );
@@ -170,13 +182,13 @@ function renderItem(item: ThreadItem) {
         <CollapsibleTool
           key={item.id}
           icon={<FileDiff className="h-3.5 w-3.5 text-amber-400" />}
-          title={`File changes (${changes.length})`}
-          badge={item.status || undefined}
+          title={t('files.changes', { count: changes.length })}
+          badge={toolStatus(item.status)}
         >
           <div className="space-y-2">
             {changes.map((c, idx) => (
               <div key={idx}>
-                <div className="font-mono text-[11px] text-amber-300">{c.path || 'file'}</div>
+                <div className="font-mono text-[11px] text-amber-300">{c.path || t('files.file')}</div>
                 {c.diff && (
                   <pre className="mt-1 max-h-64 overflow-auto rounded bg-slate-900 p-2 font-mono text-[11px] text-slate-300">
                     {c.diff}
@@ -197,7 +209,7 @@ function renderItem(item: ThreadItem) {
           key={item.id}
           icon={<Wrench className="h-3.5 w-3.5 text-sky-400" />}
           title={label}
-          badge={item.status || undefined}
+          badge={toolStatus(item.status)}
         >
           <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-slate-300">
             {JSON.stringify({ arguments: item.arguments, result: item.result, error: item.error }, null, 2)}
@@ -211,7 +223,7 @@ function renderItem(item: ThreadItem) {
         <CollapsibleTool
           key={item.id}
           icon={<Globe className="h-3.5 w-3.5 text-cyan-400" />}
-          title={`Web search: ${item.query || ''}`}
+          title={t('files.web', { query: item.query || '' })}
         >
           <div className="text-xs text-slate-300">{item.query}</div>
         </CollapsibleTool>
@@ -221,7 +233,7 @@ function renderItem(item: ThreadItem) {
       const html = renderSafeMarkdown(item.text || '');
       return (
         <div key={item.id} className="my-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-sky-300">Plan</div>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-sky-300">{t('files.plan')}</div>
           <div className="prose-codex text-sm leading-relaxed text-slate-100" dangerouslySetInnerHTML={{ __html: html }} />
           {item.text && <CopyBtn text={item.text} />}
         </div>
@@ -309,7 +321,7 @@ export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sen
       <div className="mx-auto max-w-3xl space-y-5">
         {turns.length === 0 && !pending.length && !controls.draft && (
           <div className="py-16 text-center text-sm text-slate-500">
-            发送第一条消息，开始对话。
+            {t('files.start')}
           </div>
         )}
 
@@ -323,7 +335,7 @@ export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sen
               </div>
             )}
             {turn.status === 'interrupted' && (
-              <div className="text-[11px] italic text-slate-500">Turn interrupted</div>
+              <div className="text-[11px] italic text-slate-500">{t('files.interrupted')}</div>
             )}
           </div>
         ))}
@@ -334,13 +346,13 @@ export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sen
         {pending.map(item => (
           <div key={item.id} className="opacity-80">
             {renderItem(item)}
-            <div className="mt-1 text-right text-xs text-slate-400" role="status">Sending...</div>
+            <div className="mt-1 text-right text-xs text-slate-400" role="status">{t('files.sending')}</div>
           </div>
         ))}
 
         {livePlan && (
           <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 p-3 text-xs text-slate-200">
-            <div className="mb-1 font-semibold text-sky-300">Active Plan</div>
+            <div className="mb-1 font-semibold text-sky-300">{t('files.active')}</div>
             <div className="prose-codex text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: renderSafeMarkdown(livePlan) }} />
             <CopyBtn text={livePlan} />
           </div>
@@ -349,13 +361,13 @@ export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sen
         {turns.some(turn => turn.status === 'inProgress') && (
           <div className="flex items-center gap-2 text-xs text-sky-400">
             <span className="h-2 w-2 animate-ping rounded-full bg-sky-400" />
-            <span>Codex is working...</span>
+            <span>{t('files.working')}</span>
           </div>
         )}
       </div>
     </div>
     {file && <PreviewBoundary close={() => setFile(null)}>
-      <Suspense fallback={<div role="status" className="fixed bottom-16 left-4">正在打开文件…</div>}>
+      <Suspense fallback={<div role="status" className="fixed bottom-16 left-4">{t('files.opening')}</div>}>
         <FileViewer threadId={file.sourceThread || threadId} initial={file} onClose={() => setFile(null)} />
       </Suspense>
     </PreviewBoundary>}

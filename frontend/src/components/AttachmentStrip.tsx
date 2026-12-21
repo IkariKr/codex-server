@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useState } from 'react';
 import { LoaderCircle, X } from 'lucide-react';
 import Lightbox from 'yet-another-react-lightbox';
@@ -39,12 +40,12 @@ export function AttachmentStrip({ items, sending, retryDisabled, onRetry, onRemo
               <div className={preview ? 'absolute bottom-1 left-1 rounded-full bg-black/75 p-1 text-xs text-white' : ''}>
                 {error ? (
                   <button type="button" title={error} disabled={retryDisabled} className="px-2 py-1 text-rose-200" onClick={() => onRetry(items[i])}>
-                    Retry
+                    {t('files.retry')}
                   </button>
-                ) : <LoaderCircle aria-label="Uploading" className="h-4 w-4 animate-spin" />}
+                ) : <LoaderCircle aria-label={t('files.upload')} className="h-4 w-4 animate-spin" />}
               </div>
             )}
-            <button type="button" aria-label={`Remove ${file.name}`} disabled={sending}
+            <button type="button" aria-label={t('files.remove', { name: file.name })} disabled={sending}
               className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full bg-black/65 text-white"
               onClick={() => onRemove(items[i])}>
               <X size={18} />
@@ -56,6 +57,8 @@ export function AttachmentStrip({ items, sending, retryDisabled, onRetry, onRemo
         <Lightbox
           open index={index} close={() => setSelected(undefined)}
           slides={images.map(item => ({ src: item.preview!, alt: item.file.name }))}
+          labels={{ Close: t('files.close'), Previous: t('files.previous'), Next: t('files.following'),
+            'Zoom in': t('files.zoomIn'), 'Zoom out': t('files.zoomOut') }}
           plugins={[Zoom]}
           carousel={{ finite: true, padding: 0 }}
           toolbar={{ buttons: ['close'] }}

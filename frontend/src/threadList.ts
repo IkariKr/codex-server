@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import type { ThreadSummary } from './types';
 
 // Edited threads can appear at multiple positions in the upstream listing.
@@ -56,7 +57,7 @@ export function projectGroups(list: ThreadSummary[], catalog: Catalog | null, ad
   for (const t of list) {
     const assigned = catalog?.assignments[t.id] ?? t.cwd;
     const dir = roots.get(pathKey(assigned || ''));
-    const title = t.name || t.preview || 'Untitled';
+    const title = t.name || t.preview || tr('core.untitled');
     if (q && ![title,t.cwd,dir && names.get(dir)].some(s => s?.toLowerCase().includes(q))) continue;
     if (!dir || hidden.includes(dir)) others.push(t);
     else {
@@ -71,6 +72,6 @@ export function projectGroups(list: ThreadSummary[], catalog: Catalog | null, ad
     const pinned = new Set(pins);
     for (const [, items] of rows) items.sort((a,b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)));
   }
-  names.set(otherThreads,'其他会话');
+  names.set(otherThreads,tr('core.other'));
   return {rows,names};
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { copyText } from '../utils/clipboard';
 import { useRef, useState } from 'react';
 import { Check, Copy, Pencil, X, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -38,13 +39,13 @@ export function UserBubble({ item, turn, controls }: {
         {labels.map((label, i) => <div key={i} className="break-all text-xs text-sky-300">{label}</div>)}
       </div>}
       {(text || first) && <div className="flex items-center text-slate-400 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/message:opacity-100 focus-within:opacity-100">
-        {result === 'error' && <span className="text-xs text-rose-300">复制失败，请长按选择</span>}
-        {text && <button type="button" title="复制消息" aria-label="复制消息" className={action}
+        {result === 'error' && <span className="text-xs text-rose-300">{t('files.copyError')}</span>}
+        {text && <button type="button" title={t('files.copyMsg')} aria-label={t('files.copyMsg')} className={action}
           onClick={async () => {
             try { await copyText(text); setResult('ok'); } catch { setResult('error'); }
             window.setTimeout(() => setResult(''), 1500);
           }}>{result === 'ok' ? <Check size={15} className="text-emerald-400" /> : <Copy size={15} />}</button>}
-        {first && controls && turn && <button type="button" title="编辑消息" aria-label="编辑消息"
+        {first && controls && turn && <button type="button" title={t('files.edit')} aria-label={t('files.edit')}
           disabled={controls.disabled || !!controls.draft} className={action}
           onClick={() => controls.begin(item, turn)}><Pencil size={15} /></button>}
       </div>}
@@ -61,25 +62,25 @@ export function InlineEdit({ edit, controls }: { edit: Edit; controls: EditContr
   return (
     <div className="ml-auto w-full rounded-2xl border border-sky-500/40 bg-[#102637] p-3 text-sm text-slate-100 sm:w-[85%]">
       <MessageImages images={images} />
-      <textarea autoFocus aria-label="编辑消息内容" rows={Math.min(10, Math.max(3, edit.value.split('\n').length))}
+      <textarea autoFocus aria-label={t('files.editBody')} rows={Math.min(10, Math.max(3, edit.value.split('\n').length))}
         className="w-full resize-y bg-transparent text-base outline-none" value={edit.value} disabled={edit.busy}
         onChange={e => controls.change({ ...edit, value: e.target.value })}
         onKeyDown={e => { if (e.key === 'Escape' && !edit.busy && !e.nativeEvent.isComposing) controls.change(); }} />
       {labels.map((label, i) => <div key={i} className="break-all text-xs text-sky-300">{label}</div>)}
       {edit.error && <p role="alert" className="my-2 text-rose-300">{edit.error}</p>}
       <div className="flex justify-end gap-2">
-        <button className="px-3" disabled={edit.busy} onClick={() => controls.change()}>{edit.rolledBack ? '放弃草稿' : '取消'}</button>
+        <button className="px-3" disabled={edit.busy} onClick={() => controls.change()}>{edit.rolledBack ? t('files.discard') : t('files.cancel')}</button>
         <button className={send} disabled={disabled} onClick={() => edit.rolledBack ? controls.submit() : dialog.current?.showModal()}>
-          {edit.busy ? '处理中...' : edit.rolledBack ? '重试发送' : '发送'}
+          {edit.busy ? t('files.processing') : edit.rolledBack ? t('files.resend') : t('files.send')}
         </button>
       </div>
-      <dialog ref={dialog} aria-label="确认编辑并重新发送" className="m-auto w-[90%] max-w-md rounded-2xl border border-slate-700 bg-[#111827] p-5 text-slate-100 backdrop:bg-black/70">
-        <h3 className="text-base font-semibold">确认编辑并重新发送？</h3>
-        <p className="my-3">将移除当前轮次{later ? '及后续 ' + later + ' 轮对话' : '的对话'}，并根据修改后的消息重新生成回复。</p>
-        <p className="mb-5 text-amber-200">已执行的命令和文件修改将保留。</p>
+      <dialog ref={dialog} aria-label={t('files.confirmLabel')} className="m-auto w-[90%] max-w-md rounded-2xl border border-slate-700 bg-[#111827] p-5 text-slate-100 backdrop:bg-black/70">
+        <h3 className="text-base font-semibold">{t('files.confirmTitle')}</h3>
+        <p className="my-3">{later ? t('files.later', { count: later }) : t('files.rollback')}</p>
+        <p className="mb-5 text-amber-200">{t('files.keep')}</p>
         <div className="flex justify-end gap-2">
-          <button className="px-3" onClick={() => dialog.current?.close()}>取消</button>
-          <button className={send} disabled={disabled} onClick={() => { dialog.current?.close(); controls.submit(); }}>确认并发送</button>
+          <button className="px-3" onClick={() => dialog.current?.close()}>{t('files.cancel')}</button>
+          <button className={send} disabled={disabled} onClick={() => { dialog.current?.close(); controls.submit(); }}>{t('files.confirm')}</button>
         </div>
       </dialog>
     </div>
@@ -97,27 +98,27 @@ function MessageImages({ images }: { images: { src: string; name: string }[] }) 
   return (
     <div className="mb-2 ml-auto flex w-fit max-w-[88%] gap-1.5 overflow-x-auto overscroll-x-contain">
       {images.map(({ src, name }, i) => !src || failed.includes(src)
-        ? <span key={i} className="break-all rounded-xl bg-slate-800 p-2 text-xs text-slate-300">图片不可用 · {name}</span>
-        : <button type="button" key={src + i} aria-label={'预览图片 ' + (i + 1)}
+        ? <span key={i} className="break-all rounded-xl bg-slate-800 p-2 text-xs text-slate-300">{t('files.unavailable', { name })}</span>
+        : <button type="button" key={src + i} aria-label={t('files.show', { num: i + 1 })}
             className="shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 hover:border-sky-400"
             onClick={() => { setActive(i); dialog.current?.showModal(); }}>
             <img src={src} alt={name} loading="lazy" decoding="async"
               className={images.length === 1 ? 'block h-auto max-h-28 w-auto max-w-36' : 'size-[min(21vw,5rem)] object-cover'}
               onError={() => setFailed(prev => [...prev, src])} />
           </button>)}
-      <dialog ref={dialog} aria-label="图片预览" onClick={e => {
+      <dialog ref={dialog} aria-label={t('files.image')} onClick={e => {
         if (e.target === e.currentTarget) dialog.current?.close();
       }} onKeyDown={e => {
         if (e.key === 'ArrowLeft') move(-1);
         if (e.key === 'ArrowRight') move(1);
       }} className="m-auto h-dvh max-h-none w-screen max-w-none bg-transparent p-0 text-white backdrop:bg-black/95">
-        <button type="button" aria-label="关闭预览" className={button + ' absolute right-4 top-4 z-10'} onClick={() => dialog.current?.close()}><X size={20} /></button>
+        <button type="button" aria-label={t('files.closePreview')} className={button + ' absolute right-4 top-4 z-10'} onClick={() => dialog.current?.close()}><X size={20} /></button>
         <img src={selected.src || undefined} alt={selected.name} loading="lazy"
           className="absolute inset-0 m-auto max-h-[80dvh] max-w-full object-contain" />
         {images.length > 1 && <div className="absolute inset-x-0 bottom-4 flex items-center justify-center gap-5 text-sm">
-          <button type="button" aria-label="上一张" className={button} onClick={() => move(-1)}><ChevronLeft size={20} /></button>
+          <button type="button" aria-label={t('files.previous')} className={button} onClick={() => move(-1)}><ChevronLeft size={20} /></button>
           {active + 1} / {images.length}
-          <button type="button" aria-label="下一张" className={button} onClick={() => move(1)}><ChevronRight size={20} /></button>
+          <button type="button" aria-label={t('files.following')} className={button} onClick={() => move(1)}><ChevronRight size={20} /></button>
         </div>}
       </dialog>
     </div>

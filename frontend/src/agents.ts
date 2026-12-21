@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import type { ThreadItem, ThreadSummary, TurnRecord } from './types';
 
 export const isAgent = (i: ThreadItem) => i.type === 'subAgentActivity' || i.type === 'collabAgentToolCall';
@@ -20,7 +21,7 @@ export function agentGroup(items: ThreadItem[], threads: ThreadSummary[] = []) {
       if (!id) continue;
       const path = item.agentPath?.split('/').filter(Boolean).at(-1);
       if (path) names.set(id, path);
-      else if (!names.has(id)) names.set(id, item.agentNickname || threads.find(t => t.id === id)?.agentNickname || (id === item.id ? '子代理' : id.slice(-8)));
+      else if (!names.has(id)) names.set(id, item.agentNickname || threads.find(t => t.id === id)?.agentNickname || (id === item.id ? t('work.agent') : id.slice(-8)));
       const agent = item.agentsStates?.[id];
       const status = native ? item.kind : agent?.status;
       let state: State = 'running';

@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -30,7 +31,7 @@ type Tab = { doc: Doc; raw: boolean; rtl: boolean; line?: number; anchor?: strin
 type Panel = 'menu' | 'outline';
 type Props = { threadId: string; initial: FileTarget; onClose: () => void };
 const markdown = (name: string) => /\.(md|markdown|mdown)$/i.test(name);
-const message = (e: unknown) => (e instanceof Error ? e.message : '操作失败');
+const message = (e: unknown) => (e instanceof Error ? e.message : t('files.failed'));
 const selector = 'h1,h2,h3,h4,h5,h6';
 
 function Grip({ close }: { close: () => void }) {
@@ -70,12 +71,14 @@ function ImagePreview({ threadId, path, close }: { threadId: string; path: strin
       open
       close={close}
       slides={[{ src }]}
+      labels={{ Close: t('files.close'), Previous: t('files.previous'), Next: t('files.following'),
+        'Zoom in': t('files.zoomIn'), 'Zoom out': t('files.zoomOut') }}
       plugins={[Zoom]}
       carousel={{ finite: true }}
       render={{ buttonPrev: () => null, buttonNext: () => null }}
     />
   ) : (
-    <p>{error || '正在加载图片…'}</p>
+    <p>{error || t('files.loading')}</p>
   );
 }
 
@@ -316,23 +319,23 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <section role="dialog" aria-label="文件预览" aria-modal="true" className="fv-sheet">
+      <section role="dialog" aria-label={t('files.viewer')} aria-modal="true" className="fv-sheet">
         <Grip close={onClose} />
         <div className="fv-tabs">
           <div className="fv-strip">
-            {tabs.map((t) => (
-              <div key={t.doc.path} className="fv-tab" aria-selected={current === t.doc.path}>
-                <button title={t.doc.path} onClick={() => select(t.doc.path)}>
-                  {markdown(t.doc.name) ? <b>M↓</b> : <FileCode />}
-                  <span>{t.doc.name}</span>
+            {tabs.map((entry) => (
+              <div key={entry.doc.path} className="fv-tab" aria-selected={current === entry.doc.path}>
+                <button title={entry.doc.path} onClick={() => select(entry.doc.path)}>
+                  {markdown(entry.doc.name) ? <b>M↓</b> : <FileCode />}
+                  <span>{entry.doc.name}</span>
                 </button>
-                <button aria-label={'关闭 ' + t.doc.name} onClick={() => closeTab(t.doc.path)}>
+                <button aria-label={t('files.closeTab', { name: entry.doc.name })} onClick={() => closeTab(entry.doc.path)}>
                   <X />
                 </button>
               </div>
             ))}
           </div>
-          <button title="关闭预览" onClick={onClose}>
+          <button title={t('files.closePreview')} onClick={onClose}>
             <X />
           </button>
         </div>
@@ -341,7 +344,7 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
             <span title={current}>{doc.name}</span>
             {text && markdown(doc.name) && (
               <div className="fv-toggle">
-                {['Preview', 'Raw'].map((label, i) => (
+                {[t('files.preview'), t('files.raw')].map((label, i) => (
                   <button
                     key={label}
                     aria-pressed={tab?.raw === !!i}
@@ -352,18 +355,18 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
                 ))}
               </div>
             )}
-            <button title="更多操作" onClick={() => setPanel('menu')}>
+            <button title={t('files.more')} onClick={() => setPanel('menu')}>
               <EllipsisVertical />
             </button>
-            <button title="刷新" onClick={() => void open({ path: current }, true)}>
+            <button title={t('files.refresh')} onClick={() => void open({ path: current }, true)}>
               <RotateCw />
             </button>
-            <button title="目录" disabled={!html} onClick={() => setPanel('outline')}>
+            <button title={t('files.outline')} disabled={!html} onClick={() => setPanel('outline')}>
               <List />
             </button>
           </div>
         )}
-        {busy && <div className="fv-status">正在读取…</div>}
+        {busy && <div className="fv-status">{t('files.reading')}</div>}
         {error && (
           <div role="alert" className="fv-status">
             {error}
@@ -376,7 +379,7 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
           <div className="fv-search">
             <input
               autoFocus
-              placeholder="搜索文件"
+              placeholder={t('files.find')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -386,15 +389,15 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
             </small>
             <button
               disabled={!count}
-              title="上一处"
+              title={t('files.prev')}
               onClick={() => setMatch((match + count - 1) % count)}
             >
               <ArrowUp />
             </button>
-            <button disabled={!count} title="下一处" onClick={() => setMatch((match + 1) % count)}>
+            <button disabled={!count} title={t('files.next')} onClick={() => setMatch((match + 1) % count)}>
               <ArrowDown />
             </button>
-            <button title="关闭搜索" onClick={hidePanel}>
+            <button title={t('files.closeSearch')} onClick={hidePanel}>
               <X />
             </button>
           </div>
@@ -437,10 +440,10 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
           )}
           {doc?.kind === 'download' && (
             <div className="fv-article">
-              文件过大或不支持预览 · {(doc.size / 1048576).toFixed(2)} MB
-              <button onClick={() => perform(() => saveFile(threadId, current, doc.name), '已发起下载')}>
+              {t('files.unsupported', { size: (doc.size / 1048576).toFixed(2) })}
+              <button onClick={() => perform(() => saveFile(threadId, current, doc.name), t('files.downloaded'))}>
                 <Download />
-                Download File
+                {t('files.download')}
               </button>
             </div>
           )}
@@ -463,20 +466,20 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
                 <>
                   <button
                     disabled={!text}
-                    onClick={() => perform(() => copyText(doc.content ?? ''), '已复制内容')}
+                    onClick={() => perform(() => copyText(doc.content ?? ''), t('files.copiedContent'))}
                   >
                     <Copy />
-                    Copy Content
+                    {t('files.content')}
                   </button>
                   <button
-                    onClick={() => perform(() => saveFile(threadId, current, doc.name), '已发起下载')}
+                    onClick={() => perform(() => saveFile(threadId, current, doc.name), t('files.downloaded'))}
                   >
                     <Download />
-                    Download File
+                    {t('files.download')}
                   </button>
-                  <button onClick={() => perform(() => copyText(current), '已复制路径')}>
+                  <button onClick={() => perform(() => copyText(current), t('files.copiedPath'))}>
                     <Files />
-                    Copy Path
+                    {t('files.path')}
                   </button>
                   <button
                     disabled={!text}
@@ -484,12 +487,12 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
                       hidePanel();
                       requestAnimationFrame(() => {
                         if (typeof window.print === 'function') window.print();
-                        else setError('当前浏览器不支持打印，请在系统浏览器中打开。');
+                        else setError(t('files.print'));
                       });
                     }}
                   >
                     <FileText />
-                    Export as PDF
+                    {t('files.pdf')}
                   </button>
                   <button
                     disabled={!text}
@@ -499,7 +502,7 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
                     }}
                   >
                     <Search />
-                    Search
+                    {t('files.search')}
                   </button>
                   <button
                     disabled={!text}
@@ -509,7 +512,7 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
                     }}
                   >
                     <Pilcrow />
-                    Switch to {tab?.rtl ? 'LTR' : 'RTL'} text direction
+                    {t('files.direction', { dir: tab?.rtl ? 'LTR' : 'RTL' })}
                   </button>
                 </>
               )}
@@ -528,7 +531,7 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
                     </button>
                   ))
                 ) : (
-                  <p>没有标题</p>
+                  <p>{t('files.empty')}</p>
                 ))}
 
             </div>

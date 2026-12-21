@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n.ts';
 import { createPortal } from 'react-dom';
 import { useProjectOrder } from '../useProjectOrder';
 import { projectGroups, otherThreads, pathKey, type Catalog } from '../threadList';
@@ -116,7 +117,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onRefresh}
-              title="Refresh threads"
+              title={tr('core.refresh')}
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
@@ -127,13 +128,14 @@ export function Sidebar({
                 setCustomCwd(grouped.find(([dir]) => dir !== otherThreads)?.[0] || '');
                 setNewPathModal(true);
               }}
-              title="New conversation"
+              title={tr('core.new')}
               className="rounded-lg p-1.5 text-sky-400 hover:bg-sky-500/15"
             >
               <Plus className="h-4 w-4" />
             </button>
             <button
               type="button"
+              aria-label={tr('core.closeSidebar')}
               onClick={onClose}
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 lg:hidden"
             >
@@ -144,14 +146,14 @@ export function Sidebar({
 
         <div className="space-y-2 border-b border-slate-800/60 px-3 py-2.5">
           <div className="relative">
-            <button type="button" aria-label="管理项目" onClick={() => setManaging(true)}
+            <button type="button" aria-label={tr('core.manage')} onClick={() => setManaging(true)}
               className="absolute right-0 top-0 z-10 rounded-lg p-2 text-slate-400 hover:text-sky-300"><Settings2 size={16}/></button>
             <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-500" />
             <input
               type="text"
               value={query}
               onChange={(e) => {setQuery(e.target.value);setLimits({});}}
-              id="thread-search" placeholder="搜索项目或会话"
+              id="thread-search" placeholder={tr('core.search')}
               className="w-full rounded-lg border border-slate-800 bg-slate-900/90 py-1.5 pr-3 pl-8 pr-9 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
             />
           </div>
@@ -163,7 +165,7 @@ export function Sidebar({
                 !showArchived ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              Active ({threads.length})
+              {tr('core.active')} ({threads.length})
             </button>
             <button
               type="button"
@@ -172,7 +174,7 @@ export function Sidebar({
                 showArchived ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              Archived ({archivedThreads.length})
+              {tr('core.archived')} ({archivedThreads.length})
             </button>
           </div>
         </div>
@@ -180,7 +182,7 @@ export function Sidebar({
         <div ref={projects.list} className="flex-1 overflow-y-auto px-2 py-2">
           {grouped.length === 0 && (
             <div className="px-3 py-8 text-center text-xs text-slate-500">
-              {loading ? 'Loading threads...' : 'No conversations found'}
+              {loading ? tr('core.loading') : tr('core.none')}
             </div>
           )}
 
@@ -225,13 +227,13 @@ export function Sidebar({
                     <span className="shrink-0 text-[10px] text-slate-500">{items.length}</span>
                     {isCollapsed && dirWaitingInput && (
                       <span
-                        title="Contains thread waiting for input"
+                        title={tr('core.needsInput')}
                         className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400"
                       />
                     )}
                     {isCollapsed && !dirWaitingInput && dirWaitingApproval && (
                       <span
-                        title="Contains thread waiting for approval"
+                        title={tr('core.needsApproval')}
                         className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
                       />
                     )}
@@ -243,7 +245,7 @@ export function Sidebar({
                         onNewThread(dir);
                         onClose();
                       }}
-                      title={`New chat in ${dir}`}
+                      title={tr('core.newIn', {dir})}
                       className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-sky-500/20 hover:text-sky-300"
                     >
                       <Plus className="h-3.5 w-3.5" />
@@ -262,7 +264,7 @@ export function Sidebar({
                         Boolean(waitingApprovalThreadIds?.has(t.id)) ||
                         (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnApproval')));
                       const isRunning = t.status?.type === 'active';
-                      const label = (t.name || t.preview || 'New Thread').replace(/\s+/g, ' ').trim();
+                      const label = (t.name || t.preview || tr('core.untitled')).replace(/\s+/g, ' ').trim();
                       return (
                         <div
                           key={t.id}
@@ -282,12 +284,12 @@ export function Sidebar({
                           >
                             {waitingInput ? (
                               <span
-                                title="Waiting for your input"
+                                title={tr('core.waiting')}
                                 className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400"
                               />
                             ) : waitingApproval ? (
                               <span
-                                title="Waiting for approval"
+                                title={tr('core.approval')}
                                 className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
                               />
                             ) : (
@@ -295,12 +297,12 @@ export function Sidebar({
                                 <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
                               )
                             )}
-                            {pins.includes(t.id) && <Pin size={12} aria-label="已置顶" className="shrink-0 text-slate-400"/>}
-                            {!!receipts[t.id]?.firstUnread && <span aria-label="未读" className="size-2 shrink-0 rounded-full bg-sky-400"/>}
+                            {pins.includes(t.id) && <Pin size={12} aria-label={tr('core.pinned')} className="shrink-0 text-slate-400"/>}
+                            {!!receipts[t.id]?.firstUnread && <span aria-label={tr('core.badge')} className="size-2 shrink-0 rounded-full bg-sky-400"/>}
                             <span className="min-w-0 truncate text-xs">{label}{other && <small className="block truncate text-slate-500">{folderLabel(t.cwd)}</small>}</span>
                             {waitingInput && (
                               <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-                                Input
+                                {tr('core.inputBadge')}
                               </span>
                             )}
                           </button>
@@ -310,7 +312,7 @@ export function Sidebar({
                           <button
                             type="button"
                             onClick={() => onForkThread(t.id)}
-                            title="Fork thread"
+                            title={tr('core.forkThread')}
                             className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
                           >
                             <GitFork className="h-3 w-3" />
@@ -318,7 +320,7 @@ export function Sidebar({
                           <button
                             type="button"
                             onClick={() => onArchiveThread(t.id, showArchived)}
-                            title={showArchived ? 'Unarchive' : 'Archive'}
+                            title={showArchived ? tr('core.restore') : tr('core.archive')}
                             className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
                           >
                             <Archive className="h-3 w-3" />
@@ -327,15 +329,15 @@ export function Sidebar({
                       );
                     })}
                     {items.length > limit && <button type="button" className="w-full rounded-lg py-2 text-xs text-sky-400 hover:bg-slate-800"
-                      onClick={() => setLimits(prev=>({...prev,[limitKey]:limit+10}))}>加载更多</button>}
-                    {!items.length && !more && <p className="px-2 py-1 text-xs text-slate-500">暂无会话</p>}
+                      onClick={() => setLimits(prev=>({...prev,[limitKey]:limit+10}))}>{tr('core.more')}</button>}
+                    {!items.length && !more && <p className="px-2 py-1 text-xs text-slate-500">{tr('core.empty')}</p>}
                   </div>
                 )}
               </div>
             );
           })}
-          {more && (pageError ? <button className="w-full py-2 text-xs text-sky-400" onClick={()=>onLoadMore?.(showArchived)}>加载失败，点击重试</button>
-            : <p className="py-2 text-center text-xs text-slate-500">正在同步历史会话…</p>)}
+          {more && (pageError ? <button className="w-full py-2 text-xs text-sky-400" onClick={()=>onLoadMore?.(showArchived)}>{tr('core.retryLoad')}</button>
+            : <p className="py-2 text-center text-xs text-slate-500">{tr('core.syncing')}</p>)}
         </div>
       </aside>
 
@@ -355,15 +357,15 @@ export function Sidebar({
 
       {managing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={e=>{if(e.target===e.currentTarget)setManaging(false)}}>
-          <section role="dialog" aria-label="管理项目" className="max-h-[80dvh] w-full max-w-md overflow-auto rounded-2xl border border-slate-700 bg-[#111827] p-4 text-sm">
-            <div className="flex items-center justify-between font-semibold">管理项目<button aria-label="关闭管理" className="p-2" onClick={()=>setManaging(false)}><X size={18}/></button></div>
-            <p className="mb-3 text-xs leading-5 text-slate-400">仅影响此浏览器。隐藏的会话仍可在「其他会话」中找到。长按项目可以排序。</p>
+          <section role="dialog" aria-label={tr('core.manage')} className="max-h-[80dvh] w-full max-w-md overflow-auto rounded-2xl border border-slate-700 bg-[#111827] p-4 text-sm">
+            <div className="flex items-center justify-between font-semibold">{tr('core.manage')}<button aria-label={tr('core.closeManage')} className="p-2" onClick={()=>setManaging(false)}><X size={18}/></button></div>
+            <p className="mb-3 text-xs leading-5 text-slate-400">{tr('core.help')}</p>
             {[...names].filter(([dir])=>dir!==otherThreads).map(([dir,name])=>{
               const hidden = prefs.hidden.includes(dir);
               return <button key={dir} className="flex w-full items-center gap-2 border-b border-slate-800 py-3 text-left"
                 onClick={()=>save({...prefs,hidden:hidden?prefs.hidden.filter(d=>d!==dir):[...prefs.hidden,dir]})}>
                 <span className="min-w-0 flex-1 truncate">{name}<small className="block truncate text-slate-500">{dir}</small></span>
-                <span className="text-xs text-sky-400">{hidden?'显示':'隐藏'}</span>
+                <span className="text-xs text-sky-400">{hidden?tr('core.show'):tr('core.hide')}</span>
               </button>;
             })}
             <form className="mt-4 flex gap-2" onSubmit={e=>{
@@ -373,8 +375,8 @@ export function Sidebar({
               save({added:existing?prefs.added:[...prefs.added,dir],hidden:prefs.hidden.filter(d=>d!==existing)});
               setPath('');
             }}>
-              <input className="min-w-0 flex-1 rounded-lg bg-slate-950 p-2 text-xs" placeholder="输入电脑上的项目绝对路径" value={path} onChange={e=>setPath(e.target.value)}/>
-              <button className="rounded-lg bg-sky-400 px-3 py-2 text-xs text-slate-950 disabled:opacity-40" disabled={!/^(?:[a-z]:[\\/]|\/)/i.test(path.trim())}>添加项目</button>
+              <input className="min-w-0 flex-1 rounded-lg bg-slate-950 p-2 text-xs" placeholder={tr('core.path')} value={path} onChange={e=>setPath(e.target.value)}/>
+              <button className="rounded-lg bg-sky-400 px-3 py-2 text-xs text-slate-950 disabled:opacity-40" disabled={!/^(?:[a-z]:[\\/]|\/)/i.test(path.trim())}>{tr('core.add')}</button>
             </form>
           </section>
         </div>
@@ -382,14 +384,14 @@ export function Sidebar({
       {newPathModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
-            <h3 className="text-sm font-semibold text-slate-100">新建会话</h3>
-            <p className="mt-1 text-xs text-slate-400">请输入本机工作目录</p>
+            <h3 className="text-sm font-semibold text-slate-100">{tr('core.new')}</h3>
+            <p className="mt-1 text-xs text-slate-400">{tr('core.enterDir')}</p>
             <input
               type="text"
               autoFocus
               value={customCwd}
               onChange={(e) => setCustomCwd(e.target.value)}
-              placeholder="e.g. C:\Projects\my-app or /home/user/project"
+              placeholder={tr('core.example')}
               className="mt-3 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-sky-500"
             />
             <div className="mt-4 flex justify-end gap-2">
@@ -398,7 +400,7 @@ export function Sidebar({
                 onClick={() => setNewPathModal(false)}
                 className="rounded-xl px-3 py-1.5 text-xs text-slate-400 hover:bg-slate-800"
               >
-                取消
+                {tr('core.cancel')}
               </button>
               <button
                 type="button"
@@ -411,7 +413,7 @@ export function Sidebar({
                 }}
                 className="rounded-xl bg-sky-500 px-4 py-1.5 text-xs font-medium text-slate-950 hover:bg-sky-400"
               >
-                新建会话
+                {tr('core.new')}
               </button>
             </div>
           </div>

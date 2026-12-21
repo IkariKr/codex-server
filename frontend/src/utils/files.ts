@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import type { MouseEvent } from 'react';
 
 export type FileTarget = { path: string; base?: string; line?: number; anchor?: string };
@@ -47,7 +48,11 @@ async function request(action: 'read' | 'download', threadId: string, target: Fi
   });
   if (!response.ok) {
     const reason = await response.json().catch(() => null);
-    throw new Error(reason?.error || (response.status === 401 ? '登录已过期' : '无法访问该文件'));
+    if (response.status === 401) throw new Error(t('files.expired'));
+    if (reason?.error === 'Invalid file request') throw new Error(t('core.invalidFile'));
+    if (reason?.error === 'Unable to resolve thread workspace') throw new Error(t('core.workspace'));
+    if (reason?.error === 'File unavailable or outside the permitted workspace') throw new Error(t('core.fileBlocked'));
+    throw new Error(reason?.error || t('files.access'));
   }
   return response;
 }

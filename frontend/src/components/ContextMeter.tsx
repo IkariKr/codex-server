@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { compactTokens, type ContextUsage } from '../contextUsage';
 
@@ -24,7 +25,7 @@ export function ContextMeter({ usage }: { usage?: ContextUsage | null }) {
 
   return (
     <div ref={root} className="relative ml-auto shrink-0">
-      <button type="button" aria-label={'背景信息窗口' + (usage ? '，已用 ' + usage.percent + '%' : '')}
+      <button type="button" aria-label={usage ? t('input.usage', { n: usage.percent }) : t('input.window')}
         aria-expanded={open} onClick={() => setOpen(v => !v)}
         className="flex size-9 items-center justify-center rounded-full text-slate-300 hover:bg-slate-800 aria-expanded:bg-slate-800">
         <svg width="18" height="18" viewBox="0 0 20 20" fill="none" strokeWidth="2.6" aria-hidden="true">
@@ -34,11 +35,11 @@ export function ContextMeter({ usage }: { usage?: ContextUsage | null }) {
         </svg>
       </button>
       {open && <div role="status" className="absolute bottom-full right-0 z-30 mb-1 w-44 rounded-2xl border border-slate-700 bg-[#1b2230] px-3 py-2.5 text-center text-xs leading-5 text-slate-300 shadow-xl">
-        <div>背景信息窗口：</div>
+        <div>{t('input.window')}</div>
         {usage ? <>
-          <div>{usage.percent}% 已用</div>
-          <div className="text-slate-50">已用 {compactTokens(usage.used)} 标记，共 {compactTokens(usage.limit)}</div>
-        </> : <div>暂无用量数据</div>}
+          <div>{t('input.percent', { n: usage.percent })}</div>
+          <div className="text-slate-50">{t('input.tokens', { used: compactTokens(usage.used), limit: compactTokens(usage.limit) })}</div>
+        </> : <div>{t('input.none')}</div>}
       </div>}
     </div>
   );

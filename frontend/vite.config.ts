@@ -7,6 +7,13 @@ export default defineConfig({
   build: {
     outDir: '../internal/web/dist',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/src/locales/')) return 'translations';
+        },
+      },
+    },
   },
   server: {
     port: 5173,

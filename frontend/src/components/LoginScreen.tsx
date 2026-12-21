@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { useState, type FormEvent } from 'react';
 import { Lock } from 'lucide-react';
 import { login } from '../api/client';
@@ -20,7 +21,7 @@ export function LoginScreen({ onSuccess }: Props) {
       await login(password);
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in failed');
+      setError(err instanceof Error ? err.message : t('input.loginFail'));
     } finally {
       setBusy(false);
     }
@@ -38,12 +39,12 @@ export function LoginScreen({ onSuccess }: Props) {
           </div>
           <div>
             <h1 className="text-lg font-semibold text-slate-100">Codex Server</h1>
-            <p className="text-xs text-slate-400">Sign in to access your local Codex runtime</p>
+            <p className="text-xs text-slate-400">{t('input.intro')}</p>
           </div>
         </div>
 
         <label className="block text-xs font-medium text-slate-300" htmlFor="codex-password">
-          Password
+          {t('input.password')}
         </label>
         <input
           id="codex-password"
@@ -51,7 +52,7 @@ export function LoginScreen({ onSuccess }: Props) {
           autoFocus
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="Enter server password"
+          placeholder={t('input.passwordHint')}
           className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
         />
 
@@ -66,7 +67,7 @@ export function LoginScreen({ onSuccess }: Props) {
           disabled={busy || !password}
           className="mt-4 w-full rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-medium text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy ? 'Signing in...' : 'Sign In'}
+          {busy ? t('input.logging') : t('input.login')}
         </button>
       </form>
     </div>

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import type { ThreadItem, TurnRecord, UserInputPart } from './types';
 
 export function messageParts(item: ThreadItem) {
@@ -8,10 +9,10 @@ export function messageParts(item: ThreadItem) {
   const images = parts.flatMap((part, index) => {
     if (part.type === 'image') {
       const src = /^data:image\/(png|jpeg|webp|gif);base64,/i.test(part.url) ? part.url : '';
-      return [{ src, name: '图片' }];
+      return [{ src, name: tr('core.image') }];
     }
     if (part.type !== 'localImage') return [];
-    const name = part.path.split(/[\\/]/).pop() || '图片';
+    const name = part.path.split(/[\\/]/).pop() || tr('core.image');
     const upload = part.path.replace(/\\/g, '/').match(/\/uploads\/([a-f0-9]{24})\/[^/]+$/i);
     const src = upload ? '/api/uploads/' + upload[1] + '/' + encodeURIComponent(name)
       : '/api/message-images/' + encodeURIComponent(item.id) + '/' + index;
@@ -37,6 +38,6 @@ export function historyKey(turns: TurnRecord[]) {
 
 export function assertHistory(expected: TurnRecord[], actual?: TurnRecord[]) {
   if (!actual || actual.some(t => t.status === 'inProgress') || historyKey(expected) !== historyKey(actual)) {
-    throw new Error('会话已变化或正在运行，请重新打开会话后再编辑。');
+    throw new Error(tr('core.editError'));
   }
 }

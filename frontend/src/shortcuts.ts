@@ -1,12 +1,14 @@
+import { t } from './i18n.ts';
 export type Skill = { name: string; path: string; enabled: boolean; description: string;
   interface?: { displayName?: string; shortDescription?: string } };
 export type Choice = { key: string; title: string; hint: string; skill?: Skill };
 
-const commands: Choice[] = [
-  { key: 'compact', title: '压缩', hint: '压缩当前会话的上下文' },
-  { key: 'goal', title: '目标', hint: '设置持续追求的目标' },
-  { key: 'plan', title: '计划', hint: '切换到 Plan 模式' },
-  { key: 'skills', title: '技能', hint: '搜索并引用技能' },
+const planAliases = ['计划', '計畫'];
+const commands = (): (Choice & { aliases: string[] })[] => [
+  { key: 'compact', aliases: ['压缩', '壓縮'], title: t('input.compact'), hint: t('input.compactHint') },
+  { key: 'goal', aliases: ['目标', '目標'], title: t('input.goal'), hint: t('input.goalHint') },
+  { key: 'plan', aliases: planAliases, title: t('input.plan'), hint: t('input.planHint') },
+  { key: 'skills', aliases: ['技能'], title: t('input.skills'), hint: t('input.skillsHint') },
 ];
 
 export function shortcut(text: string, caret: number) {
@@ -20,13 +22,13 @@ export function shortcut(text: string, caret: number) {
 
 export function choices(token: NonNullable<ReturnType<typeof shortcut>>, skills: Skill[]) {
   const q = token.query;
-  const builtins = commands.filter(c => (token.command || (token.mention && c.key === 'goal')) &&
-    (c.key.startsWith(q) || c.title.startsWith(q)));
+  const builtins = commands().filter(c => (token.command || (token.mention && c.key === 'goal')) &&
+    (c.key.startsWith(q) || c.aliases.some(a => a.startsWith(q))));
   const matches = skills.filter(s => s.enabled && s.name && s.path).map(skill => {
-    const title = skill.name === 'plan:plan' ? '计划' : skill.interface?.displayName || skill.name;
+    const title = skill.name === 'plan:plan' ? t('input.plan') : skill.interface?.displayName || skill.name;
     const hint = skill.interface?.shortDescription || skill.description || '';
     const name = skill.name.toLowerCase();
-    const score = (!q && name === 'plan:plan') || name === q || title.toLowerCase() === q ? 0 : name.startsWith(q) ? 1 :
+    const score = (!q && name === 'plan:plan') || (name === 'plan:plan' && planAliases.some(a => q && a.startsWith(q))) || name === q || title.toLowerCase() === q ? 0 : name.startsWith(q) ? 1 :
       (name + ' ' + title).toLowerCase().includes(q) ? 2 : hint.toLowerCase().includes(q) ? 3 : 4;
     return { key: skill.path, title, hint, skill, score };
   }).filter(s => s.score < 4).sort((a,b) => a.score - b.score);
@@ -34,10 +36,10 @@ export function choices(token: NonNullable<ReturnType<typeof shortcut>>, skills:
 }
 
 export function parseCommand(text: string) {
-  const m = text.match(/^\/(compact|压缩|goal|目标|plan|计划|skills?|技能)(?:\s+([\s\S]*))?$/i);
+  const m = text.match(/^\/(compact|压缩|壓縮|goal|目标|目標|plan|计划|計畫|skills?|技能)(?:\s+([\s\S]*))?$/i);
   if (!m) return null;
   const name = m[1].toLowerCase();
-  return { key: commands.find(c => c.key === name || c.title === name)?.key || 'skills', arg: m[2]?.trim() || '' };
+  return { key: commands().find(c => c.key === name || c.aliases.includes(name))?.key || 'skills', arg: m[2]?.trim() || '' };
 }
 
 export function referencedSkills(text: string, selected: Skill[]) {

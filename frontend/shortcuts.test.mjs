@@ -21,3 +21,13 @@ test('only enabled skills, both triggers and scoped search',()=>{
 test('do not intercept emails and paths',()=>{
   for(const t of ['a@b','https://example','C:/src','/etc/foo']) assert.equal(shortcut(t,t.length),null);
 });
+
+test('command aliases work independently of display language', () => {
+  const plan = {...skill, name:'plan:plan'};
+  for (const text of ['@计划','@計畫','@plan']) {
+    assert.equal(choices(shortcut(text,text.length), [plan])[0].skill, plan);
+  }
+  assert.equal(parseCommand('/壓縮').key, 'compact');
+  assert.equal(parseCommand('/目標 test').key, 'goal');
+  assert.equal(parseCommand('/計畫 test').key, 'plan');
+});

@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { isAgent } from './agents.ts';
 import type { TurnRecord } from './types';
 
@@ -33,7 +34,7 @@ export function planRequest(threadId: string, turnId: string, planContent: strin
     params: {
       threadId, turnId, planContent,
       questions: [{
-        id: 'implementation', header: '计划已完成', question: '实施此计划？',
+        id: 'implementation', header: t('input.done'), question: t('input.ask'),
         options: [{ label: implementOption }, { label: '否，继续规划' }],
       }],
     },

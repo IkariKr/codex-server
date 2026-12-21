@@ -1,3 +1,4 @@
+import { t } from '../i18n.ts';
 import { shortcut, choices, parseCommand, referencedSkills, type Skill, type Choice } from '../shortcuts';
 import { Box, Target, ListChecks, Shrink } from 'lucide-react';
 import { ContextMeter } from './ContextMeter';
@@ -88,6 +89,10 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activeModel = models.find((m) => m.model === selectedModel) || models[0];
+  const effortNames = new Map([
+    ['none', t('input.noEffort')], ['minimal', t('input.minimal')], ['low', t('input.low')],
+    ['medium', t('input.medium')], ['high', t('input.high')], ['xhigh', t('input.xhigh')],
+  ]);
   const efforts = activeModel?.supportedReasoningEfforts?.map((x) => x.reasoningEffort) || [
     'low',
     'medium',
@@ -118,7 +123,7 @@ export function Composer({
     let stale = false;
     rpcRef.current<{ data: { skills: Skill[] }[] }>('skills/list', { cwds: cwd ? [cwd] : [] })
       .then(r => { if (!stale) setCatalog({cwd, skills:r.data.flatMap(d => d.skills)}); })
-      .catch(() => { if (!stale) setErrorText('技能列表加载失败，请重新输入 / 或 @'); });
+      .catch(() => { if (!stale) setErrorText(t('input.skillsFail')); });
     return () => { stale = true; };
   }, [visible, cwd, threadId]);
   const menu = useRef<HTMLDivElement>(null);
@@ -139,7 +144,7 @@ export function Composer({
     const skill = option.skill;
     if (!skill && option.key !== 'skills' && isTurnActive) {
       dismiss(true);
-      setErrorText('请等待当前任务完成后使用命令');
+      setErrorText(t('input.wait'));
       return;
     }
     if (skill) choose(prev => [...prev.filter(s => s.name !== skill.name), skill]);
@@ -159,7 +164,7 @@ export function Composer({
     const trimmed = text.trim();
     if ((!trimmed && attachments.length === 0) || inputDisabled || sending || incomplete) return;
     const command = parseCommand(trimmed);
-    if (command && isTurnActive) return setErrorText('请等待当前任务完成后使用命令');
+    if (command && isTurnActive) return setErrorText(t('input.wait'));
     if (command?.key === 'skills') {
       setText('@' + command.arg); setCaret(command.arg.length + 1); dismiss(false); textarea.current?.focus(); return;
     }
@@ -167,8 +172,8 @@ export function Composer({
       onModeChange('plan');
       if (!command.arg) { setText(''); return; }
     }
-    if (command && command.key !== 'plan' && attachments.length) return setErrorText('此命令不支持附件，请先移除附件');
-    if (command?.key === 'compact' && command.arg) return setErrorText('压缩命令不需要参数');
+    if (command && command.key !== 'plan' && attachments.length) return setErrorText(t('input.attachments'));
+    if (command?.key === 'compact' && command.arg) return setErrorText(t('input.noArgs'));
     setNotice('');
     setSending(true);
     setText('');
@@ -177,13 +182,13 @@ export function Composer({
     try {
       if (command?.key === 'compact') {
         await rpc('thread/compact/start', {threadId});
-        setNotice('已请求压缩当前会话');
+        setNotice(t('input.requested'));
         return;
       }
       if (command?.key === 'goal') {
         const { goal } = await rpc<{goal?: {objective:string}}>(command.arg ? 'thread/goal/set' : 'thread/goal/get',
           command.arg ? {threadId, origin:'user', objective:command.arg, status:'active'} : {threadId});
-        setNotice(goal ? '当前目标 · ' + goal.objective : '暂无目标，输入 /goal 后加目标内容即可设置');
+        setNotice(goal ? t('input.goalNow', { goal: goal.objective }) : t('input.noGoal'));
         return;
       }
       const body = command?.arg || trimmed;
@@ -193,7 +198,7 @@ export function Composer({
       setAttachments([]);
     } catch (err) {
       setText(text);
-      setErrorText(err instanceof Error ? err.message : 'Failed to send message');
+      setErrorText(err instanceof Error ? err.message : t('input.sendFail'));
     } finally {
       setSending(false);
     }
@@ -232,7 +237,7 @@ export function Composer({
           unauthorized = true;
           onUnauthorized?.();
         }
-        const error = err instanceof Error && err.message || 'Upload failed';
+        const error = err instanceof Error && err.message || t('input.uploadFail');
         setAttachments(list => list.map(entry => entry === item ? { ...entry, error } : entry));
       }
     }
@@ -268,7 +273,7 @@ export function Composer({
         )}
         <div className="relative rounded-2xl border border-slate-700/80 bg-slate-950/90 p-2 focus-within:border-sky-500/70">
           {visible && options.length > 0 && (
-            <div ref={menu} role="listbox" id="quick-actions" aria-label="快捷联想"
+            <div ref={menu} role="listbox" id="quick-actions" aria-label={t('input.suggest')}
               className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(34dvh,17rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#151d2c] p-1 shadow-xl">
               {options.map((o,i) => {
                 const Icon = o.key === 'compact' ? Shrink : o.key === 'goal' ? Target : o.key === 'plan' ? ListChecks : Box;
@@ -310,7 +315,7 @@ export function Composer({
               type="button"
               disabled={inputDisabled || uploading || sending}
               onClick={() => fileInputRef.current?.click()}
-              title="Attach image or file"
+              title={t('input.attach')}
               className="shrink-0 rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-40"
             >
               <Paperclip className={`h-4 w-4 ${uploading ? 'animate-pulse text-sky-400' : ''}`} />
@@ -339,7 +344,7 @@ export function Composer({
                 composingRef.current = false;
               }}
               placeholder={
-                blockedReason || (isTurnActive ? 'Send follow-up...' : 'Message Codex...')
+                blockedReason || (isTurnActive ? t('input.follow') : t('input.message'))
               }
               className="overflow-y-auto min-w-0 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
@@ -348,7 +353,7 @@ export function Composer({
               <button
                 type="button"
                 onClick={onInterrupt}
-                title="Stop active turn"
+                title={t('input.stop')}
                 className="shrink-0 rounded-xl bg-rose-500/20 p-2 text-rose-300 hover:bg-rose-500/30"
               >
                 <Square className="h-4 w-4 fill-current" />
@@ -359,7 +364,7 @@ export function Composer({
               type="button"
               disabled={inputDisabled || sending || incomplete || (!text.trim() && attachments.length === 0)}
               onClick={() => void handleSubmit()}
-              title="Send"
+              title={t('input.send')}
               className="shrink-0 rounded-xl bg-sky-500 p-2 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Send className="h-4 w-4" />
@@ -370,7 +375,7 @@ export function Composer({
         <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] text-slate-400">
           {models.length > 0 && (
             <select
-              aria-label="Model"
+              aria-label={t('input.model')}
               value={selectedModel}
               onChange={(e) => onModelChange(e.target.value)}
               className="min-w-0 truncate rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 outline-none"
@@ -384,14 +389,14 @@ export function Composer({
           )}
 
           <label className="flex shrink-0 items-center rounded-lg border border-slate-800 bg-slate-900 pl-2 text-slate-200">
-            <span className="hidden sm:inline">Effort:</span>
+            <span className="hidden sm:inline">{t('input.effort')}:</span>
             <select
-              aria-label="Effort"
+              aria-label={t('input.effort')}
               value={effort}
               onChange={(e) => onEffortChange(e.target.value)}
               className="bg-slate-900 py-1 pr-1 capitalize sm:pl-1 sm:normal-case"
             >
-              {efforts.map(ef => <option key={ef} value={ef}>{ef}</option>)}
+              {efforts.map(ef => <option key={ef} value={ef}>{effortNames.get(ef) ?? ef}</option>)}
             </select>
           </label>
 
@@ -405,7 +410,7 @@ export function Composer({
                 : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
             }`}
           >
-            <span className="hidden sm:inline">Mode: </span>{mode === 'plan' ? 'Plan' : 'Default'}
+            <span className="hidden sm:inline">{t('input.mode')}: </span>{mode === 'plan' ? t('input.plan') : t('input.default')}
           </button>
           <ContextMeter key={threadId} usage={usage} />
         </div>

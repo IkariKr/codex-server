@@ -1,3 +1,4 @@
+import { t as tr } from '../i18n.ts';
 import type { PendingServerRequest, ServerStatus, UploadedAttachment } from '../types';
 
 export interface RPCError {
@@ -7,7 +8,7 @@ export interface RPCError {
 }
 
 export class UnauthorizedError extends Error {
-  constructor(message = 'Session expired or unauthorized') {
+  constructor(message = tr('core.expired')) {
     super(message);
     this.name = 'UnauthorizedError';
   }
@@ -76,7 +77,7 @@ export class CodexWSClient {
             window.clearTimeout(entry.timer);
             this.pending.delete(env.id);
             if (env.error) {
-              entry.reject(new Error(env.error.message || 'RPC error'));
+              entry.reject(new Error(env.error.message || tr('core.rpcError')));
             } else {
               entry.resolve(env.result);
             }
@@ -90,7 +91,7 @@ export class CodexWSClient {
             window.clearTimeout(entry.timer);
             this.pendingResponses.delete(key);
             if (env.error) {
-              entry.reject(new Error(env.error.message || 'Approval delivery failed'));
+              entry.reject(new Error(env.error.message || tr('core.delivery')));
             } else {
               entry.resolve();
             }
@@ -111,12 +112,12 @@ export class CodexWSClient {
       }
       for (const [id, entry] of this.pending.entries()) {
         window.clearTimeout(entry.timer);
-        entry.reject(new Error('WebSocket disconnected'));
+        entry.reject(new Error(tr('core.wsLost')));
         this.pending.delete(id);
       }
       for (const [key, entry] of this.pendingResponses.entries()) {
         window.clearTimeout(entry.timer);
-        entry.reject(new Error('WebSocket disconnected'));
+        entry.reject(new Error(tr('core.wsLost')));
         this.pendingResponses.delete(key);
       }
       if (!this.closedManually) {
@@ -151,13 +152,13 @@ export class CodexWSClient {
 
   rpc<T = unknown>(method: string, params: Record<string, unknown> = {}, timeoutMs = 45000): Promise<T> {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      return Promise.reject(new Error('Not connected to codex-server WebSocket'));
+      return Promise.reject(new Error(tr('core.wsServer')));
     }
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`RPC timeout: ${method}`));
+        reject(new Error(tr('core.rpc', {method})));
       }, timeoutMs);
       this.pending.set(id, {
         resolve: (v) => resolve(v as T),
@@ -176,19 +177,19 @@ export class CodexWSClient {
     timeoutMs = 15000,
   ): Promise<void> {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      return Promise.reject(new Error('WebSocket is not connected'));
+      return Promise.reject(new Error(tr('core.ws')));
     }
     if (!epoch) {
-      return Promise.reject(new Error('Missing upstream connection epoch'));
+      return Promise.reject(new Error(tr('core.epoch')));
     }
     const key = responseKey(id, epoch);
     if (this.pendingResponses.has(key)) {
-      return Promise.reject(new Error('Response already in flight'));
+      return Promise.reject(new Error(tr('core.sent')));
     }
     return new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         this.pendingResponses.delete(key);
-        reject(new Error('Timed out waiting for approval acknowledgement'));
+        reject(new Error(tr('core.timeout')));
       }, timeoutMs);
       this.pendingResponses.set(key, { resolve, reject, timer });
       try {
@@ -204,7 +205,7 @@ export class CodexWSClient {
       } catch (err) {
         window.clearTimeout(timer);
         this.pendingResponses.delete(key);
-        reject(err instanceof Error ? err : new Error('Failed to send approval response'));
+        reject(err instanceof Error ? err : new Error(tr('core.sendError')));
       }
     });
   }
@@ -223,7 +224,7 @@ export class CodexWSClient {
 export async function getAuthStatus(): Promise<{ authEnabled: boolean; hasPassword: boolean; authenticated: boolean }> {
   const res = await fetch('/api/auth/status', { credentials: 'same-origin' });
   if (res.status === 401) throw new UnauthorizedError();
-  if (!res.ok) throw new Error(`Auth check HTTP ${res.status}`);
+  if (!res.ok) throw new Error(tr('core.auth', {code: res.status}));
   return res.json();
 }
 
@@ -235,8 +236,13 @@ export async function login(password: string): Promise<void> {
     body: JSON.stringify({ password }),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: 'Login failed' }));
-    throw new Error(err.error || 'Login failed');
+    const err = await res.json().catch(() => ({ error: tr('core.login') }));
+    const retry = /^too many failed attempts; retry in (\d+) seconds$/.exec(err.error);
+    if (retry) throw new Error(tr('core.rate', {seconds: retry[1]}));
+    if (err.error === 'invalid password') throw new Error(tr('core.invalidPassword'));
+    if (err.error === 'credentials updated; please log in again') throw new Error(tr('core.relogin'));
+    if (err.error === "no password configured; run 'codex-server passwd'") throw new Error(tr('core.passwordSetup'));
+    throw new Error(err.error || tr('core.login'));
   }
 }
 
@@ -256,8 +262,9 @@ export async function uploadAttachment(file: File): Promise<UploadedAttachment> 
     throw new UnauthorizedError();
   }
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: 'Upload failed' }));
-    throw new Error(err.error || 'Upload failed');
+    const err = await res.json().catch(() => ({ error: tr('core.upload') }));
+    if (res.status === 413) throw new Error(tr('core.tooLarge'));
+    throw new Error(err.error || tr('core.upload'));
   }
   return res.json();
 }
