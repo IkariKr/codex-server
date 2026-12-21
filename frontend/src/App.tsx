@@ -29,23 +29,17 @@ import type {
 } from './types';
 import { folderLabel } from './utils/markdown';
 
+import { changePin, readPins } from './pins';
 import { ThreadMenu } from './components/ThreadMenu';
 
 type Receipt = {revision:string; firstUnread:unknown};
 type Receipts = Record<string,Receipt>;
-const pinKey = 'codex.pins';
 
 export function App() {
   const [receipts,setReceipts] = useState<Receipts>({});
-  const [pins,setPins] = useState<string[]>(() => {
-    try {
-      const list = JSON.parse(localStorage.getItem(pinKey) || '[]');
-      return Array.isArray(list) ? list : [];
-    } catch { return []; }
-  });
-  useEffect(() => {
-    try { localStorage.setItem(pinKey, JSON.stringify(pins)); } catch { /* session only */ }
-  }, [pins]);
+  const [pins,setPins] = useState<string[]>([]);
+  const [pinError,setPinError] = useState(false);
+  const pinVersion = useRef(0);
   const [authState, setAuthState] = useState<'loading' | 'login' | 'ready'>('loading');
   const [authEnabled, setAuthEnabled] = useState(false);
   const [status, setStatus] = useState<ServerStatus>({
@@ -156,6 +150,21 @@ export function App() {
     }
   }, []);
 
+  const refreshPins = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client) return;
+    const version = ++pinVersion.current;
+    try {
+      const rows = await readPins(client);
+      if (client !== clientRef.current || version !== pinVersion.current) return;
+      setThreads(prev => mergeThreads(prev, rows));
+      setPins(rows.map(row => row.id));
+      setPinError(false);
+    } catch {
+      if (client === clientRef.current && version === pinVersion.current) setPinError(true);
+    }
+  }, []);
+
   const loadThreadsAndModels = useCallback(async (client: CodexWSClient) => {
     const version = ++generation.current;
     setLoadingList(true);
@@ -181,6 +190,7 @@ export function App() {
       if (desktop) setCatalog(desktop);
       setThreads(mergeThreads([], activeRes?.data || []));
       setThreadsCursor(activeRes?.nextCursor || null);
+      void refreshPins();
       setArchivedThreads(mergeThreads([], archRes?.data || []));
       setArchivedCursor(archRes?.nextCursor || null);
 
@@ -221,7 +231,7 @@ export function App() {
     } finally {
       if (version === generation.current) setLoadingList(false);
     }
-  }, [loadThreadHistory]);
+  }, [loadThreadHistory, refreshPins]);
 
   const handleEnvelope = useCallback(
     (env: Envelope) => {
@@ -312,13 +322,13 @@ export function App() {
         return;
       }
 
+      if (m === 'thread/section/changed' || m === 'thread/unarchived') {
+        void refreshPins();
+        return;
+      }
       if (m === 'thread/readState/changed' && p.threadId && p.readState) {
         setReceipts(prev => ({...prev,[p.threadId]:p.readState}));
         return;
-      }
-      if (m === 'thread/deleted' && p.threadId) {
-        setArchivedThreads(prev => prev.filter(t => t.id !== p.threadId));
-        setPins(prev => prev.filter(id => id !== p.threadId));
       }
       if (m === 'thread/name/updated' && p.threadId) {
         setThreads((prev) =>
@@ -328,6 +338,9 @@ export function App() {
       }
 
       if ((m === 'thread/archived' || m === 'thread/deleted') && p.threadId) {
+        if (m === 'thread/deleted') setArchivedThreads(prev => prev.filter(t => t.id !== p.threadId));
+        setPins(prev => prev.filter(id => id !== p.threadId));
+        void refreshPins();
         if (lastThread() === p.threadId) {
           rememberThread(null);
           if (startup.current) {
@@ -456,7 +469,7 @@ export function App() {
         setLivePlanByThread((prev) => ({ ...prev, [p.threadId]: text }));
       }
     },
-    [loadThreadHistory, loadThreadsAndModels],
+    [loadThreadHistory, loadThreadsAndModels, refreshPins],
   );
 
   useEffect(() => {
@@ -707,6 +720,18 @@ export function App() {
   };
 
   const effectiveConnected = wsOpen && status.connected;
+  useEffect(() => {
+    if (!effectiveConnected) return;
+    const visible = () => { if (!document.hidden) void refreshPins(); };
+    if (sidebarOpen) visible();
+    document.addEventListener('visibilitychange', visible);
+    window.addEventListener('focus', visible);
+    return () => {
+      document.removeEventListener('visibilitychange', visible);
+      window.removeEventListener('focus', visible);
+    };
+  }, [effectiveConnected, sidebarOpen, refreshPins]);
+
   // Events are primary. Repair quiet gaps without replaying input.
   const blocked = !!edit?.busy || pending.some(d => d.threadId === activeThreadId);
   const timeline = activeThreadId ? turnsByThread[activeThreadId] : undefined;
@@ -911,7 +936,7 @@ export function App() {
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#0b0f17] text-slate-100">
       <Sidebar
-        pins={pins} receipts={receipts}
+        pins={pins} pinError={pinError} receipts={receipts}
         catalog={catalog}
         pageError={pageError}
         newPathModal={newPathModal}
@@ -973,8 +998,15 @@ export function App() {
               archived={archivedThreads.some(t => t.id === activeThread.id)}
               pinned={pins.includes(activeThread.id)} unread={!!receipts[activeThread.id]?.firstUnread}
               connected={effectiveConnected} running={isTurnActive || activeThread.status?.type === 'active'}
-              pin={() => setPins(prev => prev.includes(activeThread.id)
-                ? prev.filter(id => id !== activeThread.id) : [...prev,activeThread.id])}
+              pin={async () => {
+                const client = clientRef.current;
+                if (!client) throw new Error(tr('core.offline'));
+                try {
+                  await changePin(client, activeThread.id, !pins.includes(activeThread.id));
+                } finally {
+                  await refreshPins();
+                }
+              }}
               mark={() => markThread(activeThread.id,!receipts[activeThread.id]?.firstUnread)}
               archive={() => handleArchiveThread(activeThread.id,archivedThreads.some(t => t.id === activeThread.id))}
               fork={() => handleForkThread(activeThread.id)}

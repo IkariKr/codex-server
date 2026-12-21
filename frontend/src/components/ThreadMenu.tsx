@@ -14,7 +14,7 @@ interface Props {
   unread: boolean;
   connected: boolean;
   running: boolean;
-  pin: () => void;
+  pin: () => Promise<void>;
   rename: (name:string) => Promise<void>;
   remove: () => Promise<void>;
   mark: () => Promise<void>;
@@ -72,7 +72,7 @@ export function ThreadMenu(p: Props) {
           {page === 'main' && <>
             <button className={row} disabled={!p.connected} onClick={()=>go('rename')}><Pencil size={19}/>{tr('core.rename')}</button>
             <button className={row+' text-rose-400'} disabled={!p.connected || p.running} onClick={()=>go('delete')}><Trash2 size={19}/>{tr('core.delete')}</button>
-            <button className={row} onClick={()=>{p.pin();close();}}>{p.pinned?<PinOff size={19}/>:<Pin size={19}/>}{p.pinned?tr('core.unpin'):tr('core.pin')}</button>
+            <button className={row} disabled={!p.connected || p.archived} onClick={()=>void run(p.pin)}>{p.pinned?<PinOff size={19}/>:<Pin size={19}/>}{p.pinned?tr('core.unpin'):tr('core.pin')}</button>
             <button className={row} disabled={!p.connected} onClick={()=>void run(p.mark)}>{p.unread?<MailOpen size={19}/>:<Mail size={19}/>}{p.unread?tr('core.read'):tr('core.unread')}</button>
             <button className={row} disabled={!p.connected || p.running} onClick={()=>void run(p.archive)}>{p.archived?<ArchiveRestore size={19}/>:<Archive size={19}/>}{p.archived?tr('core.restore'):tr('core.archive')}</button>
             <hr className="my-2 border-slate-800"/>

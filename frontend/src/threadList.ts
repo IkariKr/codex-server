@@ -53,13 +53,17 @@ export function projectGroups(list: ThreadSummary[], catalog: Catalog | null, ad
     names.set(dir,p.name || dir.split(/[\\/]/).filter(Boolean).at(-1) || dir);
     if (!archived && !q && !hidden.includes(dir)) groups.set(dir,[]);
   }
+  const recent: ThreadSummary[] = [];
   const others: ThreadSummary[] = [];
   for (const t of list) {
     const assigned = catalog?.assignments[t.id] ?? t.cwd;
     const dir = roots.get(pathKey(assigned || ''));
     const title = t.name || t.preview || tr('core.untitled');
     if (q && ![title,t.cwd,dir && names.get(dir)].some(s => s?.toLowerCase().includes(q))) continue;
-    if (!dir || hidden.includes(dir)) others.push(t);
+    if (!archived) recent.push(t);
+    if (!dir || hidden.includes(dir)) {
+      if (archived) others.push(t);
+    }
     else {
       if (!groups.has(dir)) groups.set(dir,[]);
       groups.get(dir)!.push(t);
@@ -68,10 +72,9 @@ export function projectGroups(list: ThreadSummary[], catalog: Catalog | null, ad
   const rank = [...new Set([...order, ...names.keys()])];
   const rows = sortProjects(groups,rank);
   if (others.length) rows.push([otherThreads, others.sort((a,b)=>b.updatedAt-a.updatedAt)]);
-  if (pins.length) {
-    const pinned = new Set(pins);
-    for (const [, items] of rows) items.sort((a,b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)));
-  }
+  recent.sort((a,b) => b.updatedAt - a.updatedAt);
+  const byId = new Map(recent.map(t => [t.id,t]));
+  const pinned = [...new Set(pins)].flatMap(id => byId.get(id) ?? []);
   names.set(otherThreads,tr('core.other'));
-  return {rows,names};
+  return {rows,names,pinned,recent};
 }

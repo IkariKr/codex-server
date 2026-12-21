@@ -21,6 +21,7 @@ interface Props {
   pageError: boolean;
   threads: ThreadSummary[];
   pins: string[];
+  pinError: boolean;
   receipts: Record<string, {firstUnread: unknown}>;
   archivedThreads: ThreadSummary[];
   activeThreadId: string | null;
@@ -41,10 +42,114 @@ interface Props {
   onForkThread: (threadId: string) => void;
 }
 
+const collapseKey = 'codex.sidebar.collapsed.v1';
+
+function readCollapsed(): Record<string, boolean> {
+  try {
+    const value = JSON.parse(localStorage.getItem(collapseKey) || '{}');
+    return Object.fromEntries(Object.entries(value).filter(([,v]) => typeof v === 'boolean')) as Record<string, boolean>;
+  } catch { return {}; }
+}
+
+function Section({ title, expanded, toggle, children }: {
+  title: string; expanded: boolean; toggle: () => void; children: React.ReactNode;
+}) {
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return (
+    <section className="mb-2">
+      <button type="button" aria-expanded={expanded} onClick={toggle}
+        className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium text-slate-400 hover:bg-slate-800/50 hover:text-slate-200">
+        {title}<Chevron size={14} />
+      </button>
+      {expanded && children}
+    </section>
+  );
+}
+
+type RowProps = Pick<Props, 'pins' | 'receipts' | 'activeThreadId' | 'waitingUserInputThreadIds' |
+  'waitingApprovalThreadIds' | 'onSelectThread' | 'onClose' | 'onArchiveThread' | 'onForkThread'> & {
+  item: ThreadSummary; other: boolean; showArchived: boolean;
+};
+
+function ThreadRow({ item: t, other, pins, receipts, activeThreadId, waitingUserInputThreadIds,
+  waitingApprovalThreadIds, onSelectThread, onClose, onArchiveThread, onForkThread, showArchived }: RowProps) {
+  const active = t.id === activeThreadId;
+  const waitingInput =
+    Boolean(waitingUserInputThreadIds?.has(t.id)) ||
+    (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnUserInput')));
+  const waitingApproval =
+    Boolean(waitingApprovalThreadIds?.has(t.id)) ||
+    (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnApproval')));
+  const isRunning = t.status?.type === 'active';
+  const label = (t.name || t.preview || tr('core.untitled')).replace(/\s+/g, ' ').trim();
+  return (
+    <div
+      data-thread-id={t.id}
+      className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 transition ${
+        active
+          ? 'bg-sky-500/15 text-sky-100 ring-1 ring-sky-500/30'
+          : 'text-slate-300 hover:bg-slate-800/60'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          onSelectThread(t.id);
+          onClose();
+        }}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+      >
+        {waitingInput ? (
+          <span
+            title={tr('core.waiting')}
+            className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400"
+          />
+        ) : waitingApproval ? (
+          <span
+            title={tr('core.approval')}
+            className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+          />
+        ) : (
+          isRunning && (
+            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+          )
+        )}
+        {pins.includes(t.id) && <Pin size={12} aria-label={tr('core.pinned')} className="shrink-0 text-slate-400"/>}
+        {!!receipts[t.id]?.firstUnread && <span aria-label={tr('core.badge')} className="size-2 shrink-0 rounded-full bg-sky-400"/>}
+        <span className="min-w-0 truncate text-xs">{label}{other && <small className="block truncate text-slate-500">{folderLabel(t.cwd)}</small>}</span>
+        {waitingInput && (
+          <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+            {tr('core.inputBadge')}
+          </span>
+        )}
+      </button>
+      <span className="shrink-0 text-[10px] text-slate-500">
+        {formatRelativeTime(t.updatedAt)}
+      </span>
+      <button
+        type="button"
+        onClick={() => onForkThread(t.id)}
+        title={tr('core.forkThread')}
+        className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
+      >
+        <GitFork className="h-3 w-3" />
+      </button>
+      <button
+        type="button"
+        onClick={() => onArchiveThread(t.id, showArchived)}
+        title={showArchived ? tr('core.restore') : tr('core.archive')}
+        className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
+      >
+        <Archive className="h-3 w-3" />
+      </button>
+    </div>
+  );
+}
+
 export function Sidebar({
   catalog, pageError,
   threads,
-  pins, receipts, archivedThreads,
+  pins, pinError, receipts, archivedThreads,
   activeThreadId,
   newPathModal, setNewPathModal, open,
   loading,
@@ -62,7 +167,12 @@ export function Sidebar({
 }: Props) {
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
-  const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [searchCollapsed, setSearchCollapsed] = useState<Record<string,boolean>>({});
+  const searching = !!query.trim();
+  useEffect(() => {
+    try { localStorage.setItem(collapseKey, JSON.stringify(collapsed)); } catch { /* session only */ }
+  }, [collapsed]);
   const [customCwd, setCustomCwd] = useState('');
 
   const list = showArchived ? archivedThreads : threads;
@@ -76,7 +186,7 @@ export function Sidebar({
     setPrefs(next);
     try { localStorage.setItem(prefKey,JSON.stringify(next)); } catch { /* session only */ }
   };
-  const {rows:grouped,names} = useMemo(() =>
+  const {rows:grouped,names,pinned,recent} = useMemo(() =>
     projectGroups(list,catalog,prefs.added,prefs.hidden,projects.order,query,showArchived,pins),
     [list,catalog,prefs,projects.order,query,showArchived,pins]);
   const more = showArchived ? hasMoreArchived : hasMoreThreads;
@@ -91,9 +201,104 @@ export function Sidebar({
   const from = grouped.findIndex(([dir]) => dir === drag?.from);
   const to = grouped.findIndex(([dir]) => dir === drag?.to);
 
-  const toggleDir = (dir: string) => {
-    setCollapsedDirs((prev) => ({ ...prev, [dir]: !(prev[dir] ?? (dir === otherThreads && !query.trim())) }));
+  const closed = (key: string, initial = false) =>
+    searching ? searchCollapsed[key] ?? false : collapsed[key] ?? initial;
+  const toggle = (key: string, initial = false) => {
+    const update = searching ? setSearchCollapsed : setCollapsed;
+    update(prev => ({ ...prev, [key]: !(prev[key] ?? (!searching && initial)) }));
   };
+  const section = (key: 'pins' | 'projects' | 'recent') => ({
+    title: tr(`core.${key}`), expanded: !closed(key), toggle: () => toggle(key),
+  });
+  const rowProps = { pins, receipts, activeThreadId, waitingUserInputThreadIds,
+    waitingApprovalThreadIds, onSelectThread, onClose, onArchiveThread, onForkThread, showArchived };
+  function renderThreads(items: ThreadSummary[], key: string, other = false) {
+    const limitKey = (searching ? 'search:' : '') + key;
+    const limit = key === 'pins' ? items.length : limits[limitKey] ?? 10;
+    return (
+      <div className={key.startsWith('dir:') ? 'mt-0.5 space-y-0.5 pl-3' : 'space-y-0.5 px-1'}>
+        {items.slice(0, limit).map(item => <ThreadRow key={item.id} item={item} other={other} {...rowProps} />)}
+        {items.length > limit && <button type="button" className="w-full rounded-lg py-2 text-xs text-sky-400 hover:bg-slate-800"
+          onClick={() => setLimits(prev => ({...prev,[limitKey]:limit+10}))}>{tr('core.more')}</button>}
+        {!items.length && !more && <p className="px-3 py-1 text-xs text-slate-500">
+          {loading ? tr('core.loading') : key === 'pins' ? tr('core.noPins') : tr('core.empty')}
+        </p>}
+      </div>
+    );
+  }
+
+  const folders = grouped.map(([dir, items], index) => {
+    const shift = index > from && index <= to ? -1 : index < from && index >= to ? 1 : 0;
+    const other = dir === otherThreads;
+    const limitKey = 'dir:' + String(showArchived) + ':' + dir;
+    const initial = !showArchived || other;
+    const isCollapsed = !!projects.drag || closed(limitKey, initial);
+    const dirWaitingInput = items.some(
+      (t) =>
+        Boolean(waitingUserInputThreadIds?.has(t.id)) ||
+        (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnUserInput'))),
+    );
+    const dirWaitingApproval = items.some(
+      (t) =>
+        Boolean(waitingApprovalThreadIds?.has(t.id)) ||
+        (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnApproval'))),
+    );
+    return (
+      <div key={dir} data-slot={other ? undefined : dir} className={drag ? 'relative h-11' : 'mb-2'}>
+        {drag && index === to && (
+          <div aria-hidden data-drop-slot className="absolute inset-x-0 inset-y-0.5 rounded-xl border border-dashed border-sky-400/70 bg-sky-400/10" />
+        )}
+        <div style={drag ? { transform: `translateY(${shift * 44}px)` } : undefined}
+          className={`flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-800/50 ${drag ? 'pointer-events-none relative h-11 motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out' : ''} ${index === from ? 'opacity-0' : ''}`}>
+          <button
+            type="button"
+            aria-expanded={!isCollapsed}
+            data-project={other ? undefined : dir}
+            onContextMenu={e => e.preventDefault()}
+            onClick={() => { if (!projects.blockClick.current) toggle(limitKey, initial); }}
+            className="flex min-w-0 flex-1 select-none items-center gap-1.5 rounded-md text-left [-webkit-touch-callout:none]"
+            title={dir}
+          >
+            {isCollapsed ? (
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+            )}
+            <Folder className="h-3.5 w-3.5 shrink-0 text-sky-400/80" />
+            <span className="truncate text-xs font-medium text-slate-200">{names.get(dir)}</span>
+            <span className="shrink-0 text-[10px] text-slate-500">{items.length}</span>
+            {isCollapsed && dirWaitingInput && (
+              <span
+                title={tr('core.needsInput')}
+                className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400"
+              />
+            )}
+            {isCollapsed && !dirWaitingInput && dirWaitingApproval && (
+              <span
+                title={tr('core.needsApproval')}
+                className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+              />
+            )}
+          </button>
+          {!showArchived && !other && (
+            <button
+              type="button"
+              onClick={() => {
+                onNewThread(dir);
+                onClose();
+              }}
+              title={tr('core.newIn', {dir})}
+              className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-sky-500/20 hover:text-sky-300"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {!isCollapsed && renderThreads(items,limitKey,other)}
+      </div>
+    );
+  });
 
   return (
     <>
@@ -152,7 +357,11 @@ export function Sidebar({
             <input
               type="text"
               value={query}
-              onChange={(e) => {setQuery(e.target.value);setLimits({});}}
+              onChange={e => {
+                setQuery(e.target.value);
+                setSearchCollapsed({});
+                setLimits(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => !key.startsWith('search:'))));
+              }}
               id="thread-search" placeholder={tr('core.search')}
               className="w-full rounded-lg border border-slate-800 bg-slate-900/90 py-1.5 pr-3 pl-8 pr-9 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500"
             />
@@ -180,162 +389,25 @@ export function Sidebar({
         </div>
 
         <div ref={projects.list} className="flex-1 overflow-y-auto px-2 py-2">
-          {grouped.length === 0 && (
+          {(showArchived ? !grouped.length : searching && !recent.length) && (
             <div className="px-3 py-8 text-center text-xs text-slate-500">
               {loading ? tr('core.loading') : tr('core.none')}
             </div>
           )}
 
-          {grouped.map(([dir, items], index) => {
-            const shift = index > from && index <= to ? -1 : index < from && index >= to ? 1 : 0;
-            const other = dir === otherThreads;
-            const limitKey = String(showArchived) + dir;
-            const limit = limits[limitKey] ?? 10;
-            const isCollapsed = !!projects.drag || (!query.trim() && (collapsedDirs[dir] ?? other));
-            const dirWaitingInput = items.some(
-              (t) =>
-                Boolean(waitingUserInputThreadIds?.has(t.id)) ||
-                (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnUserInput'))),
-            );
-            const dirWaitingApproval = items.some(
-              (t) =>
-                Boolean(waitingApprovalThreadIds?.has(t.id)) ||
-                (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnApproval'))),
-            );
-            return (
-              <div key={dir} data-slot={other ? undefined : dir} className={drag ? 'relative h-11' : 'mb-2'}>
-                {drag && index === to && (
-                  <div aria-hidden data-drop-slot className="absolute inset-x-0 inset-y-0.5 rounded-xl border border-dashed border-sky-400/70 bg-sky-400/10" />
-                )}
-                <div style={drag ? { transform: `translateY(${shift * 44}px)` } : undefined}
-                  className={`flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-slate-800/50 ${drag ? 'pointer-events-none relative h-11 motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out' : ''} ${index === from ? 'opacity-0' : ''}`}>
-                  <button
-                    type="button"
-                    data-project={other ? undefined : dir}
-                    onContextMenu={e => e.preventDefault()}
-                    onClick={() => { if (!projects.blockClick.current) toggleDir(dir); }}
-                    className="flex min-w-0 flex-1 select-none items-center gap-1.5 rounded-md text-left [-webkit-touch-callout:none]"
-                    title={dir}
-                  >
-                    {isCollapsed ? (
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                    )}
-                    <Folder className="h-3.5 w-3.5 shrink-0 text-sky-400/80" />
-                    <span className="truncate text-xs font-medium text-slate-200">{names.get(dir)}</span>
-                    <span className="shrink-0 text-[10px] text-slate-500">{items.length}</span>
-                    {isCollapsed && dirWaitingInput && (
-                      <span
-                        title={tr('core.needsInput')}
-                        className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400"
-                      />
-                    )}
-                    {isCollapsed && !dirWaitingInput && dirWaitingApproval && (
-                      <span
-                        title={tr('core.needsApproval')}
-                        className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
-                      />
-                    )}
-                  </button>
-                  {!showArchived && !other && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onNewThread(dir);
-                        onClose();
-                      }}
-                      title={tr('core.newIn', {dir})}
-                      className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-sky-500/20 hover:text-sky-300"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {!isCollapsed && (
-                  <div className="mt-0.5 space-y-0.5 pl-3">
-                    {items.slice(0, limit).map((t) => {
-                      const active = t.id === activeThreadId;
-                      const waitingInput =
-                        Boolean(waitingUserInputThreadIds?.has(t.id)) ||
-                        (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnUserInput')));
-                      const waitingApproval =
-                        Boolean(waitingApprovalThreadIds?.has(t.id)) ||
-                        (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnApproval')));
-                      const isRunning = t.status?.type === 'active';
-                      const label = (t.name || t.preview || tr('core.untitled')).replace(/\s+/g, ' ').trim();
-                      return (
-                        <div
-                          key={t.id}
-                          className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 transition ${
-                            active
-                              ? 'bg-sky-500/15 text-sky-100 ring-1 ring-sky-500/30'
-                              : 'text-slate-300 hover:bg-slate-800/60'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onSelectThread(t.id);
-                              onClose();
-                            }}
-                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                          >
-                            {waitingInput ? (
-                              <span
-                                title={tr('core.waiting')}
-                                className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400"
-                              />
-                            ) : waitingApproval ? (
-                              <span
-                                title={tr('core.approval')}
-                                className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
-                              />
-                            ) : (
-                              isRunning && (
-                                <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
-                              )
-                            )}
-                            {pins.includes(t.id) && <Pin size={12} aria-label={tr('core.pinned')} className="shrink-0 text-slate-400"/>}
-                            {!!receipts[t.id]?.firstUnread && <span aria-label={tr('core.badge')} className="size-2 shrink-0 rounded-full bg-sky-400"/>}
-                            <span className="min-w-0 truncate text-xs">{label}{other && <small className="block truncate text-slate-500">{folderLabel(t.cwd)}</small>}</span>
-                            {waitingInput && (
-                              <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-                                {tr('core.inputBadge')}
-                              </span>
-                            )}
-                          </button>
-                          <span className="shrink-0 text-[10px] text-slate-500">
-                            {formatRelativeTime(t.updatedAt)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => onForkThread(t.id)}
-                            title={tr('core.forkThread')}
-                            className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
-                          >
-                            <GitFork className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onArchiveThread(t.id, showArchived)}
-                            title={showArchived ? tr('core.restore') : tr('core.archive')}
-                            className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
-                          >
-                            <Archive className="h-3 w-3" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                    {items.length > limit && <button type="button" className="w-full rounded-lg py-2 text-xs text-sky-400 hover:bg-slate-800"
-                      onClick={() => setLimits(prev=>({...prev,[limitKey]:limit+10}))}>{tr('core.more')}</button>}
-                    {!items.length && !more && <p className="px-2 py-1 text-xs text-slate-500">{tr('core.empty')}</p>}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {showArchived ? folders : <>
+            {(!searching || pinned.length > 0) && <Section {...section('pins')}>
+              {pinError && <button onClick={onRefresh} className="px-4 py-2 text-xs text-amber-300">{tr('core.pinSyncError')}</button>}
+              {(!pinError || pinned.length > 0) && renderThreads(pinned, 'pins')}
+            </Section>}
+            {(!searching || grouped.length > 0) && <Section {...section('projects')}>
+              {folders}
+              {!grouped.length && !loading && !more && <p className="px-4 py-1 text-xs text-slate-500">{tr('core.noProjects')}</p>}
+            </Section>}
+            {(!searching || recent.length > 0) && <Section {...section('recent')}>
+              {renderThreads(recent, 'recent')}
+            </Section>}
+          </>}
           {more && (pageError ? <button className="w-full py-2 text-xs text-sky-400" onClick={()=>onLoadMore?.(showArchived)}>{tr('core.retryLoad')}</button>
             : <p className="py-2 text-center text-xs text-slate-500">{tr('core.syncing')}</p>)}
         </div>

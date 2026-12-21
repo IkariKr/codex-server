@@ -7,6 +7,7 @@ export type ThreadStatus =
   | { type: 'systemError' };
 
 export interface ThreadSummary {
+  section?: { id: string; name: string } | null;
   agentNickname?: string | null;
   id: string;
   preview: string;

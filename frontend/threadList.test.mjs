@@ -33,13 +33,13 @@ const catalog = { projects:[{name:'Main',rootPaths:['D:/Main']},{name:'B',rootPa
 const rows=[{...old,cwd:'d:/MAIN/'},{...other,cwd:'D:/temp'}, {...latest,id:'c',cwd:'D:/Main'}, {...latest,id:'d',cwd:'D:/Main/tmp'}];
 test('desktop assignments, order and explicit projectless threads survive pagination',()=>{
  const view=projectGroups(rows,catalog,[],[],[],'',false);
- assert.deepEqual(view.rows.map(([dir,ts])=>[dir,ts.map(t=>t.id)]),[['D:/Main',['a']],['D:/B',['b']],[otherThreads,['c','d']]]);
+ assert.deepEqual(view.rows.map(([dir,ts])=>[dir,ts.map(t=>t.id)]),[['D:/Main',['a']],['D:/B',['b']]]);
+ assert.deepEqual(view.recent.map(t=>t.id),['c','d','a','b']);
 });
 test('hidden and temporary projects remain searchable without exposing more folders',()=>{
  const view=projectGroups(rows,catalog,[],['D:/Main'],[],'main',false);
- assert.equal(view.rows.length,1);
- assert.equal(view.rows[0][0],otherThreads);
- assert.equal(view.rows[0][1].length,3);
+ assert.equal(view.rows.length,0);
+ assert.deepEqual(view.recent.map(t=>t.id),['c','d','a']);
 });
 test('local additions, empty projects and manual order',()=>{
  const view=projectGroups(rows.slice(3),catalog,['D:/Main/tmp'],[],['D:/B'],'',false);
@@ -47,8 +47,23 @@ test('local additions, empty projects and manual order',()=>{
  assert.equal(view.rows[2][1].length,1);
 });
 
-test('pin stays inside project and preserves recency for unpinned threads',()=>{
+test('pins use desktop pin order, preserving project and recent order and identity',()=>{
  const list=[rows[0],{...rows[0],id:'new',updatedAt:9},{...rows[0],id:'mid',updatedAt:5}];
- const view=projectGroups(list,catalog,[],[],[],'',false,['a']);
- assert.deepEqual(view.rows[0][1].map(t=>t.id),['a','new','mid']);
+ const view=projectGroups(list,catalog,[],[],[],'',false,['a','gone','mid']);
+ assert.deepEqual(view.pinned.map(t=>t.id),['a','mid']);
+ assert.deepEqual(view.rows[0][1].map(t=>t.id),['new','mid','a']);
+ assert.deepEqual(view.recent,view.rows[0][1]);
+ assert.equal(view.pinned[0],view.recent[2]);
+ assert.equal(view.pinned[0],view.rows[0][1][2]);
+});
+test('archive retains other folder, without active sections',()=>{
+ const view=projectGroups(rows,catalog,[],[],[],'',true,['a']);
+ assert.deepEqual(view.rows.at(-1)[0],otherThreads);
+ assert.deepEqual(view.recent,[]);
+ assert.deepEqual(view.pinned,[]);
+});
+test('project search filters recent and pinned, including hidden matches',()=>{
+ const view=projectGroups(rows,catalog,[],['D:/Main'],[],'main',false,['b','a']);
+ assert.deepEqual(view.pinned.map(t=>t.id),['a']);
+ assert.deepEqual(view.recent.map(t=>t.id),['c','d','a']);
 });
