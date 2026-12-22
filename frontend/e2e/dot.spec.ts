@@ -1,6 +1,11 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test'
 
 // Keep Vite's React refresh preamble and production CSS. Never connect to a real account.
+test.beforeEach(async({page})=>{
+  await page.route('**/api/dot/activity', route => route.fulfill({json:{name:'EVA',items:[]}}))
+  await page.route('**/api/dot/automations', route => route.fulfill({json:{name:'EVA',items:[]}}))
+})
+
 async function openChat(page: Page, count = 1, delayed = false, stayClosed=false) {
   let sessions = 0
   const commands: {op:string, text?:string}[] = []
@@ -11,13 +16,12 @@ async function openChat(page: Page, count = 1, delayed = false, stayClosed=false
   const update = (History = false, Messages = messages) => {
     sockets.at(-1)!.send(JSON.stringify({Name:'EVA', Status:'idle', History, Messages}))
   }
+  await page.route('**/api/dot/activity/references**',route=>route.fulfill({json:{name:'EVA',references:[]}}))
   await page.route('**/api/dot/session', route => {
     sessions++
     return route.fulfill({json:{ticket:'test-ticket'}})
   })
   await page.route('**/api/dot/status', route => route.fulfill({json:{configured:true,busy:false}}))
-  await page.route('**/api/dot/activity', route => route.fulfill({json:{name:'EVA',items:[]}}))
-  await page.route('**/api/dot/automations', route => route.fulfill({json:{name:'EVA',items:[]}}))
   await page.routeWebSocket('**/ws/dot', ws => {
     sockets.push(ws)
     ws.onMessage(raw => {
@@ -44,34 +48,19 @@ async function openChat(page: Page, count = 1, delayed = false, stayClosed=false
   return {commands, sessions:()=>sessions, sockets, messages, update, list, entry}
 }
 
-test('automation list is on demand and isolates refresh errors',async({page})=>{
-  let requests=0
-  page.on('request',r=>{if(r.url().endsWith('/api/dot/automations'))requests++})
-  const {update}=await openChat(page)
-  expect(requests).toBe(0)
+for(const [status,expected] of [[200,'已安排 · 07:00'],[403,'访问权限'],[503,'无法读取'],[409,'不一致']] as const){
+ test('automation list without duplicate controls '+status,async({page})=>{
   const items=[{id:'1',title:'每日简报',status:'Scheduled',enabled:true,schedule:'07:00'}]
-  await page.route('**/api/dot/automations',route=>{
-    if(requests===2)return route.fulfill({status:403})
-    if(requests===3)return route.fulfill({status:503})
-    return route.fulfill({json:{name:requests===4?'Other':'EVA',items}})
-  })
+  await page.route('**/api/dot/automations',route=>route.fulfill({status,json:{name:'EVA',items}}))
+  await openChat(page)
   await page.getByTestId('dot-avatar').click()
+  await page.getByRole('tab',{name:'自动化任务'}).click()
   const tasks=page.getByRole('region',{name:'自动化任务'})
-  const refresh=tasks.getByRole('button',{name:'刷新任务'})
-  await expect(tasks).toContainText('每日简报')
-  await expect(tasks).toContainText('已安排 · 07:00')
-  update()
-  await refresh.click()
-  await expect(tasks).toContainText('访问权限')
-  await refresh.click()
-  await expect(tasks).toContainText('无法读取')
-  await refresh.click()
-  await expect(tasks).toContainText('不一致')
-  await expect(tasks).not.toContainText('每日简报')
-  await refresh.click()
-  await expect(tasks).toContainText('每日简报')
-  expect(requests).toBe(5)
-})
+  await expect(tasks).toContainText(expected)
+  if(status!==200)await expect(tasks).not.toContainText('每日简报')
+  await expect(tasks.getByRole('button')).toHaveCount(0)
+ })
+}
 
 test('mobile avatar, draft during send, echo reconciliation and live reply', async ({page}) => {
   const {commands, messages, update, list} = await openChat(page)
@@ -87,11 +76,17 @@ test('mobile avatar, draft during send, echo reconciliation and live reply', asy
   messages.push({Role:'you',Text:'你好 EVA',Time:'10:01'})
   update()
   await expect(page.getByTestId('dot-waiting')).toBeVisible()
+  const cloud=page.getByTestId('dot-avatar').locator('svg')
+  await expect(cloud).toHaveAttribute('data-mood','thinking')
   messages.push({Role:'dot',Text:'收到',Time:'10:02'})
   update()
   await expect(list.getByText('收到')).toBeVisible()
   await expect(page.getByTestId('dot-waiting')).toBeHidden()
   await expect(list.getByText('你好 EVA',{exact:true})).toHaveCount(1)
+  await expect(cloud).toHaveAttribute('data-mood','happy')
+  await expect(cloud).toHaveAttribute('data-mood','idle')
+  await page.emulateMedia({reducedMotion:'reduce'})
+  expect(await cloud.evaluate(el=>el.getAnimations({subtree:true}).length)).toBe(0)
   await expect(input).toHaveValue('下一条')
 })
 
@@ -100,22 +95,22 @@ test('receipts never become outgoing content or duplicated status',async({page})
  for(const receipt of ['Sending…','Delivered','Read 08:58']){
   update(false,[{Role:'you',Text:'你好\n'+receipt,Time:'08:58'}])
   await expect(list.locator('article')).toHaveText('你好')
-  await expect(list.locator('small')).toHaveCount(0)
+  await expect(list.locator('small')).toHaveCount(receipt.startsWith('Read')?1:0)
  }
 })
 
-test('profile alias and photo reach sidebar, earlier task scan returns to live',async({page})=>{
- const {commands}=await openChat(page)
+test('profile alias and photo reach sidebar',async({page})=>{
+ await openChat(page)
  await page.getByTestId('dot-avatar').click()
  const panel=page.locator('.dot-panel')
- await panel.getByText('本机名称和头像').click()
+ await panel.getByRole('tab',{name:'文件'}).click()
+ await expect(panel.getByText('暂无文件')).toBeVisible()
+ await panel.getByRole('tab',{name:'自定义'}).click()
+ await panel.getByText('角色').click()
  await panel.locator('input:not([type=file])').fill('小云')
  const png=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1])
  await panel.locator('input[type=file]').setInputFiles({name:'a.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
  await expect(panel.locator('img')).toHaveCount(1)
- await panel.getByText(/查找更早/).click()
- await expect(panel.locator('.dot-task')).toContainText('历史任务')
- expect(commands.at(-1)?.op).toBe('live')
  await panel.locator('.dot-return').click()
  await page.getByTestId('dot-close').click()
  await page.reload()
@@ -148,23 +143,23 @@ test('scrolling up loads older messages and returning restores the live tail', a
 
 
 
-test('linked task labels and browser handoff guidance',async({page})=>{
- const {update}=await openChat(page)
- update(false,[{Role:'dot',Text:'进度说明\n›_ 项目验收  Running',Time:'10:01'}])
+test('tabs omit redundant headings, refresh and legacy task tools',async({page})=>{
+ await openChat(page)
  await page.getByTestId('dot-avatar').click()
- const panel=page.locator('.dot-panel')
- await expect(panel.getByText('进行中')).toBeVisible()
- await panel.locator('.dot-task summary').click()
- await expect(panel.getByText(/进度说明/)).toBeVisible()
- await panel.getByRole('button',{name:'如何接管浏览器'}).click()
- await expect(panel.locator('a')).toHaveAttribute('href','https://chatgpt.com/dots')
+ const panel=page.getByRole('tabpanel')
+ for(const name of ['活动','自动化任务','文件','自定义']){
+   await page.getByRole('tab',{name,exact:true}).click()
+   await expect(panel.getByText(name,{exact:true})).toHaveCount(0)
+   await expect(panel.getByRole('button',{name:/刷新/})).toHaveCount(0)
+   await expect(panel.getByText(/关联任务|查找更早|如何接管浏览器|消息顺序/)).toHaveCount(0)
+ }
 })
 
 test('disconnect preserves uncertain message without automatic resend',async({page})=>{
  const {sockets,commands}=await openChat(page)
  const input=page.locator('dialog textarea')
  await input.fill('断线前的消息')
- await page.locator('dialog form button').click()
+ await page.locator('dialog form button[type=submit]').click()
  await expect.poll(()=>commands.filter(c=>c.op==='send').length).toBe(1)
  await sockets[0].close()
  await page.getByText('恢复草稿').click()
@@ -201,18 +196,154 @@ test('preloads before first click and keeps receiving while closed',async({page}
 })
 
 test('desktop activity is independent of schedules and message labels',async({page})=>{
- await openChat(page)
  const items=['complete','needs_attention','complete'].map((status,i)=>({
    id:String(i),status,title:'任务'+i,emoji:'🧪',description:'验收摘要'.repeat(20),
    time:i===2?'2026-12-18T08:00:00Z':'2026-12-20T08:00:00Z'
  }))
  await page.route('**/api/dot/activity',route=>route.fulfill({json:{name:'EVA',items}}))
+ await openChat(page)
  await page.getByTestId('dot-avatar').click()
  const feed=page.getByRole('region',{name:'活动',exact:true})
  await expect(feed.locator('h3')).toHaveCount(2)
  await expect(feed.getByText('已完成',{exact:true})).toHaveCount(2)
  await expect(feed.getByText('需要关注')).toBeVisible()
- await feed.getByText('任务1').click()
- await expect(feed.locator('details[open]')).toHaveCount(1)
+
  expect(await feed.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+})
+
+test('activity progress, linked reply, read receipt and bidirectional navigation',async({page})=>{
+ const topic={id:'task~1',title:'流程验证',description:'摘要',status:'complete'}
+ const steps=Array.from({length:6},(_,i)=>({...topic,id:String(i),title:'步骤'+i}))
+ let posts=0
+ await page.route('**/api/dot/activity',route=>route.fulfill({json:{name:'EVA',items:[topic]}}))
+ const {update,list}=await openChat(page)
+ await page.route('**/api/dot/activity/detail?*',route=>route.fulfill({json:{name:'EVA',topic,items:steps}}))
+ await page.route('**/api/dot/activity/reply',route=>{
+   posts++
+   expect(route.request().postDataJSON()).toEqual({name:'EVA',id:topic.id,text:'完成了吗'})
+   return route.fulfill({json:{name:'EVA',id:topic.id,sent:true}})
+ })
+ const refs=[{...topic,role:'you',time:'10:00',text:'完成了吗'},{...topic,role:'dot',time:'10:01',text:'已完成'}]
+ await page.route('**/api/dot/activity/references**',route=>route.fulfill({json:{name:'EVA',references:refs}}))
+ await page.getByTestId('dot-avatar').click()
+ await page.locator('[data-topic-id]').click()
+ const panel=page.locator('.dot-detail')
+ await panel.getByText('查看更多').click()
+ await expect(panel.locator('.dot-track li')).toHaveCount(6)
+ await panel.locator('textarea').fill('完成了吗')
+ await panel.locator('form button').click()
+ await expect(panel).toHaveCount(0)
+ await expect(list.locator('.dot-reference')).toHaveCount(1)
+ await expect(page.getByTestId('dot-waiting')).toBeVisible()
+ update(false,[{Role:'you',Text:'完成了吗\nRead 10:01',Time:'10:00'}])
+ await expect(list.getByText('已读')).toBeVisible()
+ update(false,refs.map(r=>({Role:r.role,Text:r.text,Time:r.time})))
+ await expect(list.locator('.dot-reference')).toHaveCount(2)
+ await expect(page.getByTestId('dot-waiting')).toHaveCount(0)
+ await list.locator('.dot-reference').last().click()
+ await expect(panel.getByText('步骤0')).toBeVisible()
+ expect(posts).toBe(1)
+})
+
+test('switching tabs shares pending requests and reopening reuses loaded results',async({page})=>{
+  let activities=0, schedules=0
+  let release!:()=>void
+  const gate=new Promise<void>(resolve=>{release=resolve})
+  await page.route('**/api/dot/activity',async route=>{
+    activities++
+    await gate
+    await route.fulfill({json:{name:'EVA',items:[{id:'1',title:'缓存活动',status:'complete',files:['report.pdf']}]}})
+  })
+  await page.route('**/api/dot/automations',route=>{
+    schedules++
+    return route.fulfill({json:{name:'EVA',items:[]}})
+  })
+  await openChat(page)
+  await expect.poll(()=>activities).toBe(1)
+  const avatar=page.getByTestId('dot-avatar')
+  const tab=(name:string)=>page.getByRole('tab',{name,exact:true}).click()
+  await avatar.click()
+  await tab('自动化任务')
+  await tab('文件')
+  release()
+  await expect(page.getByText('report.pdf')).toBeVisible()
+  await tab('自定义')
+  await tab('活动')
+  await expect(page.getByText('缓存活动')).toBeVisible()
+  await page.locator('.dot-return').click()
+  await avatar.click()
+  await tab('自动化任务')
+  await expect(page.getByText('暂无自动化任务')).toBeVisible()
+  expect([activities,schedules]).toEqual([1,1])
+})
+
+test('dot sends files without text, keeps rejected drafts and supports removing picks',async({page})=>{
+ const {commands}=await openChat(page)
+ const input=page.locator('.dot-room form input[type=file]')
+ const send=page.locator('.dot-room button[type=submit]')
+ const file={name:'记录.txt',mimeType:'text/plain',buffer:Buffer.from('hello')}
+ let calls=0
+ await page.route('**/api/dot/attachments',route=>{
+   calls++
+   expect(route.request().postDataBuffer()?.toString()).toContain('记录.txt')
+   return route.fulfill(calls===1?{status:413}:{json:{name:'EVA',sent:true}})
+ })
+ await input.setInputFiles(Array(5).fill(file))
+ await expect(page.getByRole('alert')).toContainText('4')
+ await expect(send).toBeDisabled()
+ await input.setInputFiles([file,file])
+ await page.locator('.dot-picks button').first().click()
+ await expect(page.locator('.dot-picks button')).toHaveCount(1)
+ await send.click()
+ await expect(page.getByRole('alert')).toContainText('10 MB')
+ await expect(page.locator('.dot-picks')).toBeVisible()
+ await send.click()
+ await expect(page.locator('.dot-picks')).toBeHidden()
+ expect(commands.filter(c=>c.op==='send')).toHaveLength(0)
+ expect(calls).toBe(2)
+})
+
+test('dot previews distinct images with duplicate names and renders plain text safely',async({page})=>{
+ const files=[{id:'a',name:'image.png',mime:'image/png'},{id:'b',name:'image.png',mime:'image/png'},{id:'c',name:'note.txt',mime:'text/plain'}]
+ const {update,list}=await openChat(page)
+ const ids:string[]=[]
+ await page.route('**/api/dot/activity/references**',route=>route.fulfill({json:{name:'EVA',references:[
+   {role:'you',time:'10:01',text:'看看',id:'',files:files.slice(0,2)},
+   {role:'dot',time:'10:02',text:'',id:'',files:files.slice(2)}
+ ]}}))
+ await page.route('**/api/dot/attachments?*',route=>{
+   const id=new URL(route.request().url()).searchParams.get('id')!
+   ids.push(id)
+   return route.fulfill(id==='c'?{body:'<script>hello</script>',contentType:'application/octet-stream'}:
+   {body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL1WQAAAABJRU5ErkJggg==','base64'),contentType:'image/png'})
+ })
+ update(false,[{Role:'you',Time:'10:01',Text:'看看\n📎 image.png\n📎 image.png'},{Role:'dot',Time:'10:02',Text:'📎 note.txt'}])
+ await expect(list.locator('.dot-file img')).toHaveCount(2)
+ expect(ids.sort()).toEqual(['a','b'])
+ await list.locator('.dot-file').nth(1).click()
+ await page.locator('.dot-preview[open] img').click()
+ await expect(page.locator('.dot-preview[open] .zoom')).toBeVisible()
+ await page.locator('.dot-preview[open] .dot-preview-bar button').click()
+ await list.locator('.dot-file').last().click()
+ await expect(page.locator('.dot-preview[open] pre')).toHaveText('<script>hello</script>')
+ await expect(page.locator('.dot-preview[open] a')).toHaveAttribute('download','note.txt')
+})
+
+test('dot retries failed preview without sending a message or guessing ambiguous files',async({page})=>{
+ const {update,list,commands}=await openChat(page)
+ const ref={role:'dot',time:'10:03',text:'',id:'',files:[{id:'1',name:'notes.md',mime:'text/markdown'}]}
+ await page.route('**/api/dot/activity/references**',route=>route.fulfill({json:{name:'EVA',references:[ref]}}))
+ let reads=0
+ await page.route('**/api/dot/attachments?*',route=>route.fulfill(++reads<=2?{status:502}:{body:'notes',contentType:'text/plain'}))
+ const message={Role:'dot',Time:'10:03',Text:'📎 notes.md'}
+ update(false,[message])
+ await list.locator('.dot-file').click()
+ await page.getByRole('button',{name:'重新加载'}).click()
+ await expect(page.locator('.dot-preview[open] pre')).toHaveText('notes')
+ await page.keyboard.press('Escape')
+ await expect(list).toBeVisible()
+ update(false,[message,message])
+ await expect(list.locator('.dot-file')).toHaveCount(0)
+ expect(reads).toBe(3)
+ expect(commands.filter(c=>c.op==='send')).toHaveLength(0)
 })

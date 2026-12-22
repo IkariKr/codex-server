@@ -37,8 +37,6 @@
 .dot-panel h2{text-align:center;font-size:24px;margin:8px 0 24px}
 .dot-panel p{color:#aaa;font-size:14px;margin:12px 0 20px;white-space:pre-wrap;overflow-wrap:anywhere}
 .dot-panel summary{cursor:pointer;overflow-wrap:anywhere}
-.dot-task{padding:18px 0;border-top:1px solid #262626}
-.dot-task summary span{display:block;color:#91d5ff;font-size:14px;margin-top:5px}
 .dot-room .dot-face span{color:white}
 .dot-sync{display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:#b9bbc1;padding:10px}
 .dot-sync::before{content:"";width:7px;height:7px;border-radius:50%;background:#53b9f6;animation:dot-breathe 1s ease-in-out infinite alternate}
@@ -47,3 +45,52 @@
 .dot-loading{margin:auto;display:grid;justify-items:center;gap:18px;color:#ccc;text-align:center;padding:20px}
 .dot-loading div{width:72px;animation:dot-breathe 1.35s ease-in-out infinite alternate}
 @media(prefers-reduced-motion:reduce){.dot-loading div{animation:none}}
+
+.dot-room .dot-reference{display:block;font-size:13px;color:#aaa;max-width:87%;text-align:left;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;padding:9px 5px 4px}
+.dot-room .dot-reference.outgoing{margin-left:auto}
+
+.dot-panel h2{font-weight:650;margin:4px 0 14px}
+.dot-tabs{display:flex;justify-content:center;gap:2px;flex-wrap:wrap}
+.dot-tabs button{padding:9px clamp(6px,2.7vw,14px);color:#aaa;font-size:14px;font-weight:600;border-radius:999px}
+.dot-tabs button[aria-selected=true]{color:white;background:#303030}
+.dot-role{margin-top:18px}
+.dot-role summary{display:flex;align-items:center;gap:10px;padding:12px 0}
+.dot-role summary::-webkit-details-marker{display:none}
+.dot-role summary svg:last-child{margin-left:auto;color:#aaa}
+.dot-role[open] summary svg:last-child{transform:rotate(90deg)}
+.dot-role input{color:white;font-size:16px}
+@media(max-width:360px){.dot-tabs button{padding-inline:6px;font-size:13px}}
+
+.dot-cloud[data-mood]{overflow:visible}
+.dot-cloud .cloud-body,.dot-cloud .cloud-eyes{transform-origin:20px 20px}
+@media (prefers-reduced-motion:no-preference){
+ .dot-cloud[data-mood] .cloud-body{animation:cloud-float 4.8s ease-in-out infinite}
+ .dot-cloud[data-mood] .cloud-eyes{animation:cloud-blink 9.4s ease-in-out infinite}
+ .dot-cloud[data-mood=idle] .cloud-gaze{animation:cloud-look 13s ease-in-out infinite}
+ .dot-cloud[data-mood=thinking] .cloud-gaze{animation:cloud-ponder 3.2s ease-in-out infinite}
+ .dot-cloud[data-mood=happy] .cloud-body{animation:cloud-hop .72s ease-in-out}
+}
+@keyframes cloud-float{
+ 0%,100%{transform:translateY(0)}
+ 50%{transform:translateY(-1.25px) rotate(2deg) scale(.99,1.012)}
+}
+@keyframes cloud-blink{
+ 0%,23%,25%,62%,64%,67%,69%,100%{transform:scaleY(1)}
+ 24%,63%,68%{transform:scaleY(.13)}
+}
+@keyframes cloud-look{
+ 0%,22%,36%,71%,81%,100%{transform:translate(0)}
+ 25%,33%{transform:translate(1.35px,-.35px)}
+ 74%,78%{transform:translate(-1.1px,.6px)}
+}
+@keyframes cloud-ponder{
+ 0%,100%{transform:translate(0)}
+ 14%,37%{transform:translate(-1.8px,-2px)}
+ 53%,78%{transform:translate(1.8px,-2px)}
+}
+@keyframes cloud-hop{
+ 0%,100%{transform:translateY(0)}
+ 18%{transform:translateY(1px) scale(1.04,.94)}
+ 46%{transform:translateY(-3px) rotate(-5deg) scale(.98,1.04)}
+ 74%{transform:translateY(.4px) rotate(2deg) scale(1.02,.98)}
+}

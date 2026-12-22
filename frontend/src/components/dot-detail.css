@@ -1,0 +1,13 @@
+.dot-detail{position:absolute;inset:0;z-index:7;display:flex;flex-direction:column;background:#030303;overflow-wrap:anywhere}
+.dot-detail nav{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;gap:12px;align-items:center;width:100%;max-width:700px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 16px 10px}
+.dot-detail nav button{background:#282828;display:grid;place-items:center;border-radius:50%;height:42px}
+.dot-detail nav button:disabled{opacity:.45}
+.dot-detail-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 20px 24px}
+.dot-detail-scroll>div{max-width:640px;margin:auto}
+.dot-track li{position:relative;padding:0 0 25px 32px}
+.dot-track li:not(:last-child)::before{content:"";position:absolute;left:8px;top:12px;bottom:-12px;width:1px;background:#333}
+.dot-step-marker,.dot-track li:has(button)::after{position:absolute;top:3px;left:0;display:grid;place-items:center;border-radius:50%;width:17px;height:17px;background:white;color:black;box-shadow:0 0 0 5px #030303}
+.dot-track li:has(button)::after{content:"";height:7px;width:7px;left:5px;top:20px;background:#999}
+.dot-room .dot-track time{text-align:left;margin:6px 0 0;color:#aaa}
+.dot-room .dot-detail textarea{max-height:min(25dvh,128px)}
+.dot-step-marker.dot-step-incomplete{background:#030303;color:#bbb}

@@ -1,11 +1,11 @@
-export type Message = {Role:'you'|'dot',Time:string,Text:string}
+export type Message = {Role:'you'|'dot',Time:string,Text:string,Read?:boolean}
 export type View = {Name:string,Status:string,History:boolean,Messages:Message[]|null}
 // The CLI draws a receipt as a continuation line on the latest outgoing message.
 export function stripReceipt(items:Message[]){
  const index=items.reduce((last,m,i)=>m.Role==='you'?i:last,-1)
  if(index<0)return items
  const text=items[index].Text.replace(/\n[ \t]*(?:Sending(?:…|\.{3})|Delivered|Read(?: \d{2}:\d{2})?)[ \t]*$/,'')
- return items.map((m,i)=>i===index?{...m,Text:text}:m)
+ return items.map((m,i)=>i===index?{...m,Text:text,Read:/\n[ \t]*Read(?: \d{2}:\d{2})?[ \t]*$/.test(m.Text)}:m)
 }
 const same = (a:Message,b:Message) => a.Role===b.Role && a.Time===b.Time && a.Text===b.Text
 
@@ -39,4 +39,26 @@ export function linkedTasks(messages:Message[]){
   }
  }
  return rows
+}
+
+export type DotFile={id:string,name:string,mime:string}
+export type ActivityRef={files?:DotFile[],messageId?:string,id:string,title:string,role:string,time:string,text:string}
+export function matchActivity(messages:Message[],refs:ActivityRef[]){
+ const key=(role:string,time:string,text:string)=>JSON.stringify([role,time,text.replace(/\s/g,'')])
+ const counts=new Map<string,number>()
+ for(const m of messages){
+  const k=key(m.Role,m.Time,m.Text)
+  counts.set(k,(counts.get(k)??0)+1)
+ }
+ const byKey=new Map<string,ActivityRef|undefined>()
+ for(const ref of refs){
+  // Match the CLI's ordered paperclip labels, including repeated names.
+  const labels=ref.files?.map(file=>'📎 '+file.name).join('')??''
+  const k=key(ref.role,ref.time,ref.text+labels)
+  byKey.set(k,byKey.has(k)?undefined:ref)
+ }
+ return messages.map(m=>{
+  const k=key(m.Role,m.Time,m.Text)
+  return counts.get(k)===1?byKey.get(k):undefined
+ })
 }
