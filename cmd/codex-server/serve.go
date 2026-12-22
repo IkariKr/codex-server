@@ -90,6 +90,9 @@ func runServe(args []string) error {
 		AllowInsecureNoAuth: *allowInsecureNoAuth,
 	})
 
+	if os.Getenv("CODEX_DOT_EXE") != "" && os.Getenv("CODEX_DOT_DIR") != "" {
+		srv.StartDot()
+	}
 	httpSrv := &http.Server{
 		Addr:              *listenAddr,
 		Handler:           srv.Handler(),

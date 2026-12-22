@@ -1,0 +1,49 @@
+.dot-room{position:fixed;inset:0 0 auto;margin:0;width:100%;height:100dvh;max-width:none;max-height:none;background:#030303;color:#fafafa;overflow:hidden;font:16px/1.45 system-ui,sans-serif}
+.dot-room[open]{display:flex;flex-direction:column}
+.dot-room::backdrop{background:black}
+.dot-room header{position:absolute;inset:0 0 auto;display:flex;justify-content:space-between;align-items:start;padding:calc(12px + env(safe-area-inset-top)) 18px 18px;background:linear-gradient(#030303 8%,#030303de 52%,transparent);pointer-events:none;z-index:2}
+.dot-room header button,.dot-room .dot-down,.dot-room form button{pointer-events:auto;border-radius:50%;background:#303030;display:grid;place-items:center;width:42px;height:42px}
+.dot-room header .dot-face{width:54px;height:auto;background:none;color:#f0f2ff}
+.dot-face svg{filter:drop-shadow(0 4px 9px #0008)}
+.dot-face span{border-radius:20px;padding:2px 10px;background:#272727;font-size:13px;white-space:nowrap;max-width:48vw;overflow:hidden;text-overflow:ellipsis}
+.dot-scroll{flex:1;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:none}
+.dot-column,.dot-room footer{max-width:700px;margin:auto;width:100%}
+.dot-column{padding:calc(116px + env(safe-area-inset-top)) 14px 16px;display:flex;flex-direction:column;gap:6px;min-height:100%;justify-content:flex-end}
+.dot-room article{background:#2d2d2f;padding:11px 16px;border-radius:23px;max-width:88%;width:fit-content;white-space:pre-wrap;overflow-wrap:anywhere}
+.dot-room article.you{margin-left:auto;background:#008bda}
+.dot-room time,.dot-room small{display:block;font-size:12px;color:#aaa;text-align:right;margin:4px 5px}
+.dot-room time{text-align:center;margin:14px 0}
+.dot-room small button{color:#5ac1ff;padding-left:10px}
+.dot-room footer{position:relative;padding:4px 16px max(14px,env(safe-area-inset-bottom))}
+.dot-room form{display:flex;align-items:end;background:#2d2d2f;border-radius:26px;padding:6px 7px 6px 18px;gap:8px}
+.dot-room textarea{resize:none;flex:1;min-width:0;outline:0;line-height:24px;padding:7px 0;max-height:144px}
+.dot-room form button{height:38px;width:38px;background:#00a0ef}
+.dot-room form button:disabled{background:#444;color:#aaa}
+.dot-room .dot-down{position:absolute;bottom:calc(100% + 10px);left:calc(50% - 20px);box-shadow:0 1px 8px #0005}
+.dot-shade{position:absolute;inset:0;background:#0004;z-index:4}
+.dot-menu{position:absolute;top:calc(74px + env(safe-area-inset-top));right:16px;background:#252525;border:1px solid #ffffff20;border-radius:20px;overflow:hidden}
+.dot-menu button,.dot-room .dot-retry{display:block;width:100%;padding:14px 20px}
+.dot-menu button:disabled{opacity:.45}
+.dot-room .dot-retry{color:#5ac1ff;font-size:14px}
+.dot-room .dot-pulse{display:flex;gap:5px;padding:15px 18px}
+.dot-pulse i{width:8px;height:8px;border-radius:50%;background:#aaa;animation:dot-breathe .7s infinite alternate}
+.dot-pulse i:nth-child(2){animation-delay:.2s}
+.dot-pulse i:last-child{animation-delay:.4s}
+@keyframes dot-breathe{from{opacity:.45;transform:translateY(2px)}to{opacity:1;transform:translateY(-2px)}}
+@media(prefers-reduced-motion:reduce){.dot-pulse i{animation:none}}
+.dot-room .dot-panel{position:absolute;inset:0;z-index:5;overflow:auto;overscroll-behavior:contain;background:#030303;padding:calc(18px + env(safe-area-inset-top)) 20px 36px}
+.dot-panel>div{position:relative;max-width:640px;margin:auto}
+.dot-return{position:absolute;top:0;left:0;background:#303030;display:grid;place-items:center;width:42px;height:42px;border-radius:50%}
+.dot-panel h2{text-align:center;font-size:24px;margin:8px 0 24px}
+.dot-panel p{color:#aaa;font-size:14px;margin:12px 0 20px;white-space:pre-wrap;overflow-wrap:anywhere}
+.dot-panel summary{cursor:pointer;overflow-wrap:anywhere}
+.dot-task{padding:18px 0;border-top:1px solid #262626}
+.dot-task summary span{display:block;color:#91d5ff;font-size:14px;margin-top:5px}
+.dot-room .dot-face span{color:white}
+.dot-sync{display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:#b9bbc1;padding:10px}
+.dot-sync::before{content:"";width:7px;height:7px;border-radius:50%;background:#53b9f6;animation:dot-breathe 1s ease-in-out infinite alternate}
+@media(prefers-reduced-motion:reduce){.dot-sync::before{animation:none}}
+
+.dot-loading{margin:auto;display:grid;justify-items:center;gap:18px;color:#ccc;text-align:center;padding:20px}
+.dot-loading div{width:72px;animation:dot-breathe 1.35s ease-in-out infinite alternate}
+@media(prefers-reduced-motion:reduce){.dot-loading div{animation:none}}

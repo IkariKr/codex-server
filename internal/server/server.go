@@ -46,6 +46,7 @@ type activeWS struct {
 
 // Server serves the codex-server REST, WebSocket, upload, and SPA endpoints.
 type Server struct {
+	dot     dotGate
 	images  imageIndex
 	cfg     Config
 	mux     *http.ServeMux
@@ -115,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) registerRoutes() {
+	s.registerDot()
 	s.mux.HandleFunc("GET /api/projects", s.requireAuth(s.handleProjects))
 	for _, op := range []string{"read", "download"} {
 		s.mux.HandleFunc("POST /api/files/"+op, s.requireSameOrigin(s.requireAuth(s.requireJSONContentType(s.handleWorkspaceFile))))

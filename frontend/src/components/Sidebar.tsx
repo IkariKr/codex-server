@@ -1,3 +1,4 @@
+import { DotEntry } from './DotEntry'
 import { t as tr } from '../i18n.ts';
 import { createPortal } from 'react-dom';
 import { useProjectOrder } from '../useProjectOrder';
@@ -350,6 +351,7 @@ export function Sidebar({
         </div>
 
         <div className="space-y-2 border-b border-slate-800/60 px-3 py-2.5">
+          <DotEntry />
           <div className="relative">
             <button type="button" aria-label={tr('core.manage')} onClick={() => setManaging(true)}
               className="absolute right-0 top-0 z-10 rounded-lg p-2 text-slate-400 hover:text-sky-300"><Settings2 size={16}/></button>

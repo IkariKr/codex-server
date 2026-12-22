@@ -89,6 +89,7 @@ go build -trimpath -o codex-server ./cmd/codex-server
 ## 文档与合规声明
 
 - [架构说明](docs/ARCHITECTURE.md)
+- [Windows 本机部署与回滚（含 dot）](docs/deploy-local.md)
 - [安全模型与反代指南](SECURITY.md)
 - [免责声明](DISCLAIMER.md)
 - [Apache License 2.0](LICENSE)
