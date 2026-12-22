@@ -33,13 +33,14 @@ type dotCommand struct {
 	peer     *dotPeer
 }
 type dotGate struct {
+	downloads chan struct{}
 	sync.Mutex
-	tasks, activity sync.Mutex
-	tickets         map[string]dotTicket
-	once            sync.Once
-	cmds            chan dotCommand
-	busy            bool
-	ready           bool
+	tasks, activity, detail, references, reply sync.Mutex
+	tickets                                    map[string]dotTicket
+	once                                       sync.Once
+	cmds                                       chan dotCommand
+	busy, sending                              bool
+	ready                                      bool
 }
 
 func (g *dotGate) status(ready, busy bool) {
@@ -54,10 +55,16 @@ func (s *Server) registerDot() {
 	}
 	handle("GET /api/dot/automations", s.dotAutomations)
 	handle("GET /api/dot/activity", s.dotAutomations)
+	s.dot.downloads = make(chan struct{}, 4)
+	handle("GET /api/dot/attachments", s.dotNative)
+	handle("POST /api/dot/attachments", s.dotNative)
+	handle("GET /api/dot/activity/detail", s.dotNative)
+	handle("GET /api/dot/activity/references", s.dotNative)
+	handle("POST /api/dot/activity/reply", s.requireJSONContentType(s.dotNative))
 	handle("GET /api/dot/status", func(w http.ResponseWriter, r *http.Request) {
 		s.dot.Lock()
 		defer s.dot.Unlock()
-		writeJSON(w, 200, map[string]bool{"configured": os.Getenv("CODEX_DOT_EXE") != "" && os.Getenv("CODEX_DOT_DIR") != "", "busy": s.dot.busy, "ready": s.dot.ready})
+		writeJSON(w, 200, map[string]bool{"configured": os.Getenv("CODEX_DOT_EXE") != "" && os.Getenv("CODEX_DOT_DIR") != "", "busy": s.dot.busy || s.dot.sending, "ready": s.dot.ready})
 	})
 	handle("POST /api/dot/session", s.requireJSONContentType(func(w http.ResponseWriter, r *http.Request) {
 		owner, ok := s.cfg.Auth.SessionTokenHash(r)

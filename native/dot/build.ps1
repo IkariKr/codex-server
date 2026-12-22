@@ -5,6 +5,7 @@ if ((git -C $root rev-parse HEAD) -ne '6d5485746bb95778e985fd7045971805cf0fa73e'
 $dir=Join-Path $Source 'dot-helper'
 New-Item -ItemType Directory -Force $dir | Out-Null
 Copy-Item "$PSScriptRoot/dot_tasks.rs" "$dir/main.rs"
+Copy-Item "$PSScriptRoot/detail.rs","$PSScriptRoot/messaging.rs" $dir
 Copy-Item "$root/Cargo.lock" $dir
 @"
 [package]
@@ -15,6 +16,10 @@ edition="2024"
 name="codex-dot-tasks"
 path="main.rs"
 [dependencies]
+http="1"
+base64="0.22"
+uuid={version="1",features=["v4"]}
+chrono="0.4"
 codex-login={path="../codex-rs/login"}
 codex-http-client={path="../codex-rs/http-client"}
 codex-model-provider={path="../codex-rs/model-provider"}

@@ -15,21 +15,25 @@ import (
 type dotAutomationList struct {
 	Name  string `json:"name"`
 	Items []struct {
-		Description string `json:"description,omitempty"`
-		Emoji       string `json:"emoji,omitempty"`
-		Time        string `json:"time,omitempty"`
-		ID          string `json:"id"`
-		Title       string `json:"title"`
-		Status      string `json:"status"`
-		Schedule    string `json:"schedule"`
-		Enabled     bool   `json:"enabled"`
+		Files       []string `json:"files,omitempty"`
+		Description string   `json:"description,omitempty"`
+		Emoji       string   `json:"emoji,omitempty"`
+		Time        string   `json:"time,omitempty"`
+		ID          string   `json:"id"`
+		Title       string   `json:"title"`
+		Status      string   `json:"status"`
+		Schedule    string   `json:"schedule"`
+		Enabled     bool     `json:"enabled"`
 	} `json:"items"`
 }
 
-type dotOutput struct{ buf bytes.Buffer }
+type dotOutput struct {
+	buf   bytes.Buffer
+	limit int
+}
 
 func (b *dotOutput) Write(p []byte) (int, error) {
-	if b.buf.Len()+len(p) > 4<<20 {
+	if b.buf.Len()+len(p) > b.limit {
 		return 0, io.ErrShortBuffer
 	}
 	return b.buf.Write(p)
@@ -37,30 +41,43 @@ func (b *dotOutput) Write(p []byte) (int, error) {
 
 func readAutomations(ctx context.Context, path string, activity bool) (dotAutomationList, int) {
 	var result dotAutomationList
-	var out dotOutput
-	cmd := exec.CommandContext(ctx, path)
+	var args []string
 	if activity {
-		cmd.Args = append(cmd.Args, "activity")
+		args = []string{"activity"}
 	}
+	data, code := callDot(ctx, path, nil, args...)
+	if code != 200 {
+		return result, code
+	}
+	return decodeAutomations(data)
+}
+func callDot(ctx context.Context, path string, input []byte, args ...string) ([]byte, int) {
+	return callDotLimited(ctx, path, input, 4<<20, args...)
+}
+func callDotLimited(ctx context.Context, path string, input []byte, limit int, args ...string) ([]byte, int) {
+	out := dotOutput{limit: limit}
+	cmd := exec.CommandContext(ctx, path)
+	cmd.Args = append(cmd.Args, args...)
+	cmd.Stdin = bytes.NewReader(input)
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return result, 504
+			return nil, 504
 		}
 		if cmd.ProcessState == nil {
-			return result, 503
+			return nil, 503
 		}
 		switch cmd.ProcessState.ExitCode() {
 		case 10, 16, 17:
-			return result, 403
+			return nil, 403
 		case 11, 12:
-			return result, 409
+			return nil, 409
 		case 15:
-			return result, 429
+			return nil, 429
 		}
-		return result, 502
+		return nil, 502
 	}
-	return decodeAutomations(out.buf.Bytes())
+	return out.buf.Bytes(), 200
 }
 func decodeAutomations(data []byte) (dotAutomationList, int) {
 	var result dotAutomationList

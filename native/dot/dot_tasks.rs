@@ -8,6 +8,8 @@ use codex_login::{AuthCredentialsStoreMode, AuthKeyringBackendKind, AuthRouteCon
 use serde_json::{Value, json};
 use std::{collections::HashSet, env, path::PathBuf, time::Duration};
 
+mod detail;
+mod messaging;
 const BASE: &str = "https://chatgpt.com/backend-api";
 type Result<T> = std::result::Result<T, i32>;
 
@@ -35,7 +37,7 @@ fn endpoint(id: Option<&str>, automations: bool) -> Result<url::Url> {
     Ok(url)
 }
 
-async fn load(activity: bool) -> Result<Value> {
+async fn load(activity: bool, input: Option<Value>) -> Result<Value> {
     let home = env::var_os("CODEX_HOME")
         .map(PathBuf::from)
         .or_else(|| env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join(".codex")))
@@ -125,6 +127,21 @@ async fn load(activity: bool) -> Result<Value> {
     {
         return Err(12);
     }
+    if let Some(input) = input {
+        if field(&input, "name") != field(p, "display_name") {
+            return Err(12);
+        }
+        if field(&input, "op") == "detail" {
+            return detail::run(&input, id, get).await;
+        }
+        return messaging::run(
+            &input,
+            &entry,
+            &client,
+            provider.to_auth_headers().map_err(|_| 10)?,
+        )
+        .await;
+    }
     let mut items = Vec::new();
     let mut seen = HashSet::new();
     let mut ids = HashSet::new();
@@ -190,7 +207,17 @@ fn label(task: &Value, key: &str) -> Result<Option<Value>> {
 }
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    match load(env::args().nth(1).as_deref() == Some("activity")).await {
+    let mode = env::args().nth(1);
+    let input = if mode.as_deref() == Some("native") {
+        use std::io::Read;
+        Some(
+            serde_json::from_reader(std::io::stdin().lock().take(16 * 1024 * 1024))
+                .unwrap_or_else(|_| std::process::exit(14)),
+        )
+    } else {
+        None
+    };
+    match load(mode.as_deref() == Some("activity"), input).await {
         Ok(data) => println!("{data}"),
         Err(code) => std::process::exit(code),
     }
@@ -235,7 +262,11 @@ fn topic(row: &Value, id: &str) -> Value {
         _ => None,
     })
     .unwrap_or_default();
-    json!({"id":id,"title":field(row,"title"),"status":field(row,"status"),
+    let files: Vec<_> = row["attachments"].as_array().into_iter().flatten()
+        .filter_map(|a| ["filename", "file_name", "name"].iter()
+            .map(|k| field(a,k)).find(|v| !v.is_empty() && v.len() <= 512))
+        .collect();
+    json!({"files":files,"id":id,"title":field(row,"title"),"status":field(row,"status"),
            "description":field(row,"description"),"emoji":field(row,"emoji"),"time":time})
 }
 
