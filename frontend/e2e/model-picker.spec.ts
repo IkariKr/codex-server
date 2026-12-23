@@ -52,6 +52,27 @@ async function openApp(page: Page) {
   }))}
 }
 
+test('dismiss returns to dot, selecting a thread leaves dot', async ({page}) => {
+  await openApp(page)
+  const menu=page.getByRole('button',{name:'打开会话列表'})
+  await menu.click()
+  const side=page.locator('aside').first()
+  await side.locator('button:has(.lucide-chevron-right)').first().click()
+  const room=page.locator('.dot-room')
+  await room.getByTestId('dot-close').click()
+  await page.mouse.click(380,350)
+  await expect(room).toBeVisible()
+  await room.getByTestId('dot-close').click()
+  await side.getByRole('button',{name:'关闭会话列表'}).click()
+  await expect(room).toBeVisible()
+  await room.getByTestId('dot-close').click()
+  await side.locator('[data-thread-id]').first().click()
+  await expect(room).toBeHidden()
+  await menu.click()
+  await side.getByRole('button',{name:'关闭会话列表'}).click()
+  await expect(room).toBeHidden()
+})
+
 test('effort and Fast reach the next normal and Plan turns', async ({page}) => {
   const {trigger,sheet,turns,reads,update} = await openApp(page)
   await expect.poll(reads).toBe(1)

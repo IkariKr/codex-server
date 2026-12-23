@@ -32,7 +32,7 @@ export default {
   'dot.state':['按状态','按狀態','By status'],
   'dot.avatar':['本机头像颜色','本機頭像顏色','Avatar color on this device'],
   'dot.empty':['当前消息中没有任务标签','目前訊息中沒有任務標籤','No task labels in these messages'],
-  'dot.browser':['如何接管浏览器','如何接管瀏覽器','How to take control'],
+  'dot.browser':['查看浏览器','查看瀏覽器','View browser'],
   'dot.guide':['在 ChatGPT App 打开 dot 对话，点击浏览器预览，选择「获取控制权」。操作后点击「交还控制权」。当前终端连接不提供浏览器画面。','在 ChatGPT App 開啟 dot 對話，點選瀏覽器預覽，選擇「取得控制權」。操作後點選「交還控制權」。目前終端連線不提供瀏覽器畫面。','In the ChatGPT app, open the dot conversation, tap the browser preview and choose Take control. Select Return control when done. This terminal connection has no browser stream.'],
   'dot.official':['在电脑上打开官方 dot','在電腦上開啟官方 dot','Open official dot on desktop'],
   'dot.Done':['已完成','已完成','Done'],

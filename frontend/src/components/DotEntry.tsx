@@ -1,6 +1,6 @@
 import {useId,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
-import {UserRound,ArrowDown,ArrowUp,ChevronRight,EllipsisVertical,X} from 'lucide-react'
+import {UserRound,ArrowDown,ArrowUp,ChevronRight,EllipsisVertical,Menu,X} from 'lucide-react'
 import {t} from '../i18n'
 import {DotDetail,type Topic} from './DotDetail'
 import {matchActivity,echoed,type ActivityRef,type Message} from '../dotMessages'
@@ -41,7 +41,7 @@ async function thumbnail(file:File){
  image.close()
  return canvas.toDataURL('image/webp',.9)
 }
-export function DotEntry(){
+export function DotEntry({onOpenSidebar,onEnter}:{onOpenSidebar?:(resume:()=>void)=>void,onEnter?:()=>void}){
  const [profile,save]=useState<Profile>(()=>{
    try{return {...defaults,color:localStorage.getItem('dot.color')||defaults.color,...JSON.parse(localStorage.getItem('dot.profile')||'{}')}}catch{return defaults}
  })
@@ -64,9 +64,9 @@ export function DotEntry(){
    last.current=key
  },[open,d.view,d.connected,d.searching])
  return <>
- <button className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-sm font-medium text-white hover:bg-white/5" onClick={()=>setOpen(true)}>
+ <button className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-sm font-medium text-white hover:bg-white/5" onClick={()=>{onEnter?.();setOpen(true)}}>
  <span className="size-6 shrink-0" style={{color:profile.color}}><Face profile={profile}/></span><span className="truncate">{profile.alias.trim()||profile.name||t('dot.title')}</span>{unread&&<span role="status" aria-label={t('dot.unread')} className="size-2 shrink-0 rounded-full bg-sky-400"/>}<ChevronRight className="ml-auto text-slate-500" size={16}/></button>
- {createPortal(<Workspace d={d} profile={profile} save={save} open={open} close={()=>setOpen(false)}/>,document.body)}
+ {createPortal(<Workspace d={d} profile={profile} save={save} open={open} close={()=>{setOpen(false);onOpenSidebar?.(()=>setOpen(true))}}/>,document.body)}
  </>
 }
 
@@ -76,7 +76,7 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  const list=useRef<HTMLDivElement>(null)
  const field=useRef<HTMLTextAreaElement>(null)
  const [tab,setTab]=useState<'feed'|'automations'|'files'|'custom'>('feed')
- const [panel,show]=useState<'tasks'|'browser'|null>(null)
+ const [panel,show]=useState<'tasks'|null>(null)
  const colors=['#f0f2ff','#9edaff','#f9b8cc','#a6edcc','#fbd188']
  const {color}=profile
  const [photoError,setPhotoError]=useState(false)
@@ -202,21 +202,18 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  }
  return <dialog ref={dialog} aria-label={t('dot.title')} className="dot-room" onCancel={e=>{e.preventDefault();if(sending)return;if(selected)select('');else if(menu)toggle(false);else if(panel)show(null);else close()}}>
  <header>
- <button data-testid="dot-close" aria-label={t('core.back')} onClick={close}><X size={21}/></button>
+ <button data-testid="dot-close" aria-label={t('core.openSidebar')} onClick={close}><Menu size={20}/></button>
  <button data-testid="dot-avatar" className="dot-face" style={{color}} onClick={()=>{setTab('feed');show('tasks')}} aria-expanded={!!panel}><Face profile={profile} mood={mood}/><span>{name}</span></button>
  <button aria-label={t('dot.more')} onClick={()=>toggle(!menu)}><EllipsisVertical size={20}/></button>
  </header>
  {menu&&<div className="dot-shade" onClick={()=>toggle(false)}><div className="dot-menu">
-  <button onClick={()=>{setTab('automations');show('tasks')}}>{t('dot.automations')}</button>
- <button onClick={()=>show('browser')}>{t('dot.browser')}</button>
- <button disabled={!view||!!d.pending} onClick={()=>{pinned.current=false;d.history()}}>{t('dot.history')}</button>
- <button disabled={!!draft} onClick={()=>{bottom();edit(t('dot.query'));field.current?.focus()}}>{t('dot.tasks')}</button>
+ <button disabled>{t('dot.browser')}</button>
  </div></div>}
  {panel&&<section className="dot-panel" inert={!!selected}>
  <div><button className="dot-return" aria-label={t('core.back')} onClick={()=>show(null)}><X size={21}/></button>
  <div style={{width:70,color,margin:'auto'}}><Face profile={profile} mood={mood}/></div>
  <h2 className="break-all">{name}</h2>
- {panel==='tasks'?<>
+
  <div className="dot-tabs" role="tablist" aria-label={name}>
  {(['feed','automations','files','custom'] as const).map(key=>
  <button key={key} role="tab" aria-selected={tab===key} onClick={()=>setTab(key)}>{t(`dot.${key}`)}</button>)}
@@ -235,10 +232,6 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  {colors.map((c,i)=><button key={c} aria-label={t('dot.avatar')+' '+(i+1)} aria-pressed={c===color&&!profile.photo} style={{color:c}} className="size-10 rounded-full p-1 aria-pressed:ring-2" onClick={()=>save({...profile,color:c,photo:''})}><Cloud/></button>)}</div></details>
  :view?.Name&&d.connected?<DotAutomations list={tab==='automations'?schedules:activityList} activity={tab!=='automations'} files={tab==='files'} onSelect={select}/>:<p>{d.error||t('dot.loading')}</p>}
  </div>
-  </>:<>
- <strong>{t('dot.browser')}</strong><p>{t('dot.guide')}</p>
- <a className="text-sky-300" href="https://chatgpt.com/dots" target="_blank" rel="noreferrer">{t('dot.official')} ↗</a>
- </>}
  </div></section>}
  {selected&&view&&<DotDetail key={selected} id={selected} name={view.Name} back={()=>select('')} onSent={onSent} onSendingChange={setSending}/>}
  {!view?<section className="dot-loading" role="status"><div style={{color}}><Cloud mood="thinking"/></div>{d.error||t('dot.loading')}{d.error&&<button className="dot-retry" onClick={d.reconnect}>{t('dot.retry')}</button>}</section>:<>

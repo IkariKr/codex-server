@@ -3,7 +3,7 @@ import { t as tr } from '../i18n.ts';
 import { createPortal } from 'react-dom';
 import { useProjectOrder } from '../useProjectOrder';
 import { projectGroups, otherThreads, pathKey, type Catalog } from '../threadList';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pin, Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { ThreadSummary } from '../types';
 import { folderLabel, formatRelativeTime } from '../utils/markdown';
@@ -34,6 +34,7 @@ interface Props {
   hasMoreArchived?: boolean;
   waitingUserInputThreadIds?: Set<string>;
   waitingApprovalThreadIds?: Set<string>;
+  onOpenSidebar: () => void;
   onClose: () => void;
   onRefresh: () => void;
   onLoadMore?: (archived: boolean) => void;
@@ -158,7 +159,7 @@ export function Sidebar({
   hasMoreArchived,
   waitingUserInputThreadIds,
   waitingApprovalThreadIds,
-  onClose,
+  onOpenSidebar, onClose: closeSidebar,
   onRefresh,
   onLoadMore,
   onSelectThread,
@@ -166,6 +167,16 @@ export function Sidebar({
   onArchiveThread,
   onForkThread,
 }: Props) {
+  const returnToDot = useRef<(() => void) | null>(null);
+  function onClose() {
+    returnToDot.current = null;
+    closeSidebar();
+  }
+  function dismissSidebar() {
+    const resume = returnToDot.current;
+    onClose();
+    resume?.();
+  }
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -212,7 +223,8 @@ export function Sidebar({
     title: tr(`core.${key}`), expanded: !closed(key), toggle: () => toggle(key),
   });
   const rowProps = { pins, receipts, activeThreadId, waitingUserInputThreadIds,
-    waitingApprovalThreadIds, onSelectThread, onClose, onArchiveThread, onForkThread, showArchived };
+    waitingApprovalThreadIds, onSelectThread, onClose, onArchiveThread, showArchived,
+    onForkThread: (id: string) => { returnToDot.current = null; onForkThread(id); } };
   function renderThreads(items: ThreadSummary[], key: string, other = false) {
     const limitKey = (searching ? 'search:' : '') + key;
     const limit = key === 'pins' ? items.length : limits[limitKey] ?? 10;
@@ -306,7 +318,7 @@ export function Sidebar({
       {open && (
         <div
           className="fixed inset-0 z-30 bg-black/60 backdrop-blur-xs lg:hidden"
-          onClick={onClose}
+          onClick={dismissSidebar}
         />
       )}
       <aside
@@ -342,7 +354,7 @@ export function Sidebar({
             <button
               type="button"
               aria-label={tr('core.closeSidebar')}
-              onClick={onClose}
+              onClick={dismissSidebar}
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 lg:hidden"
             >
               <X className="h-4 w-4" />
@@ -351,7 +363,10 @@ export function Sidebar({
         </div>
 
         <div className="space-y-2 border-b border-slate-800/60 px-3 py-2.5">
-          <DotEntry />
+          <DotEntry onOpenSidebar={resume => {
+            returnToDot.current = resume;
+            onOpenSidebar();
+          }} onEnter={() => { returnToDot.current = null; }} />
           <div className="relative">
             <button type="button" aria-label={tr('core.manage')} onClick={() => setManaging(true)}
               className="absolute right-0 top-0 z-10 rounded-lg p-2 text-slate-400 hover:text-sky-300"><Settings2 size={16}/></button>

@@ -936,6 +936,7 @@ export function App() {
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#0b0f17] text-slate-100">
       <Sidebar
+        onOpenSidebar={() => setSidebarOpen(true)}
         pins={pins} pinError={pinError} receipts={receipts}
         catalog={catalog}
         pageError={pageError}
