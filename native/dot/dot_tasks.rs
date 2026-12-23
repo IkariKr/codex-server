@@ -131,6 +131,107 @@ async fn load(activity: bool, input: Option<Value>) -> Result<Value> {
         if field(&input, "name") != field(p, "display_name") {
             return Err(12);
         }
+        if field(&input, "op") == "browser" {
+            let offer = input["sdp"].as_str().ok_or(14)?;
+            if !offer.starts_with("v=0\r\n")
+                || offer.len() > 65536
+                || !offer.contains("\r\nm=video ")
+            {
+                return Err(14);
+            }
+            let mut thread = field(&entry, "active_root_thread_id").to_string();
+            let mut woke = false;
+            let start = std::time::Instant::now();
+            loop {
+                let mut status_url = endpoint(Some(id), false)?;
+                status_url
+                    .path_segments_mut()
+                    .map_err(|_| 14)?
+                    .extend(["environment", "status"]);
+                status_url
+                    .query_pairs_mut()
+                    .append_pair("thread_id", &thread);
+                let state = get(status_url, None).await?;
+                let desktop = state["capabilities"]
+                    .as_array()
+                    .and_then(|items| items.iter().find(|x| field(x, "type") == "remote_desktop"));
+                let phase = desktop.map(|x| field(x, "status")).unwrap_or("");
+                if phase == "ready" {
+                    break;
+                }
+                if phase != "starting" && field(&state, "status") != "offline" && !woke {
+                    return Err(22);
+                }
+                if input["wake"] != true {
+                    return Err(if phase == "starting" { 21 } else { 20 });
+                }
+                if start.elapsed() > Duration::from_secs(35) {
+                    return Err(21);
+                }
+                if field(&state, "status") == "offline" && phase != "starting" && !woke {
+                    let mut wake = endpoint(Some(id), false)?;
+                    wake.path_segments_mut()
+                        .map_err(|_| 14)?
+                        .extend(["environment", "wake"]);
+                    let response = client
+                        .post(wake)
+                        .headers(provider.to_auth_headers().map_err(|_| 10)?)
+                        .timeout(Duration::from_secs(12))
+                        .send()
+                        .await
+                        .map_err(|_| 13)?;
+                    match response.status().as_u16() {
+                        401 => return Err(16),
+                        403 => return Err(17),
+                        429 => return Err(15),
+                        200..=299 => (),
+                        _ => return Err(23),
+                    }
+                    let result: Value = response.json().await.map_err(|_| 14)?;
+                    let root = field(&result, "root_thread_id");
+                    if root.is_empty() {
+                        return Err(23);
+                    }
+                    thread = root.to_owned();
+                    woke = true;
+                }
+                tokio::time::sleep(Duration::from_millis(1200)).await;
+            }
+            let mut res = client
+                .post(url::Url::parse("https://realtime.chatgpt.com/v1/cua").map_err(|_| 14)?)
+                .query(&[
+                    ("source", "aeon"),
+                    ("thread_id", thread.as_str()),
+                    ("aeon_id", id),
+                ])
+                .headers(provider.to_auth_headers().map_err(|_| 10)?)
+                .header("Content-Type", "application/sdp")
+                .body(offer.to_owned())
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await
+                .map_err(|_| 13)?;
+            match res.status().as_u16() {
+                200..=299 => (),
+                401 => return Err(16),
+                403 => return Err(17),
+                429 => return Err(15),
+                _ => return Err(24),
+            }
+            let mut answer = Vec::new();
+            while let Some(part) = res.chunk().await.map_err(|_| 13)? {
+                if answer.len() + part.len() > 65536 {
+                    return Err(14);
+                }
+                answer.extend_from_slice(&part);
+            }
+            if !answer.starts_with(b"v=0") {
+                return Err(14);
+            }
+            return Ok(
+                json!({"name":field(p,"display_name"),"sdp":String::from_utf8(answer).map_err(|_|14)?}),
+            );
+        }
         if field(&input, "op") == "detail" {
             return detail::run(&input, id, get).await;
         }
@@ -262,9 +363,16 @@ fn topic(row: &Value, id: &str) -> Value {
         _ => None,
     })
     .unwrap_or_default();
-    let files: Vec<_> = row["attachments"].as_array().into_iter().flatten()
-        .filter_map(|a| ["filename", "file_name", "name"].iter()
-            .map(|k| field(a,k)).find(|v| !v.is_empty() && v.len() <= 512))
+    let files: Vec<_> = row["attachments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            ["filename", "file_name", "name"]
+                .iter()
+                .map(|k| field(a, k))
+                .find(|v| !v.is_empty() && v.len() <= 512)
+        })
         .collect();
     json!({"files":files,"id":id,"title":field(row,"title"),"status":field(row,"status"),
            "description":field(row,"description"),"emoji":field(row,"emoji"),"time":time})

@@ -12,6 +12,8 @@ import (
 )
 
 type dotRequest struct {
+	Wake    bool   `json:"wake,omitempty"`
+	SDP     string `json:"sdp,omitempty"`
 	Op      string `json:"op"`
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -36,6 +38,7 @@ type dotReference struct {
 	Role      string       `json:"role"`
 }
 type dotNativeResponse struct {
+	SDP        string         `json:"sdp,omitempty"`
 	Name       string         `json:"name"`
 	ID         string         `json:"id,omitempty"`
 	Sent       bool           `json:"sent,omitempty"`
@@ -63,6 +66,22 @@ func (s *Server) dotNative(w http.ResponseWriter, r *http.Request) {
 	lock := &s.dot.detail
 	var files []dotUpload
 	switch r.URL.Path {
+	case "/api/dot/browser":
+		if r.Header.Get("Origin") == "" {
+			w.WriteHeader(403)
+			return
+		}
+		var offer struct {
+			Wake bool
+			Name string
+			SDP  string
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 80000)).Decode(&offer) != nil || !strings.HasPrefix(offer.SDP, "v=0\r\n") || len(offer.SDP) > 65536 {
+			w.WriteHeader(400)
+			return
+		}
+		req = dotRequest{Op: "browser", Name: offer.Name, SDP: offer.SDP, Wake: offer.Wake}
+		lock = &s.dot.browser
 	case "/api/dot/attachments":
 		if r.Method == http.MethodPost {
 			if r.Header.Get("Origin") == "" {
@@ -123,7 +142,7 @@ func (s *Server) dotNative(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	if req.Name == "" || len(req.Name) > 512 || (req.Op != "references" && req.Op != "sendFiles" && !validDotID(req.ID)) {
+	if req.Name == "" || len(req.Name) > 512 || (req.Op != "browser" && req.Op != "references" && req.Op != "sendFiles" && !validDotID(req.ID)) {
 		w.WriteHeader(400)
 		return
 	}
@@ -139,6 +158,9 @@ func (s *Server) dotNative(w http.ResponseWriter, r *http.Request) {
 		defer func() { s.dot.Lock(); s.dot.sending = false; s.dot.Unlock() }()
 	}
 	timeout := 45 * time.Second
+	if req.Op == "browser" && req.Wake {
+		timeout = 90 * time.Second
+	}
 	limit := 4 << 20
 	if req.Op == "sendFiles" {
 		timeout = 180 * time.Second
@@ -173,6 +195,14 @@ func (s *Server) dotNative(w http.ResponseWriter, r *http.Request) {
 		(req.Op == "reply" && (!response.Sent || response.ID != req.ID)) ||
 		(req.Op == "references" && response.References == nil) {
 		w.WriteHeader(502)
+		return
+	}
+	if req.Op == "browser" {
+		if !strings.HasPrefix(response.SDP, "v=0") {
+			w.WriteHeader(502)
+			return
+		}
+		writeJSON(w, 200, map[string]string{"sdp": response.SDP})
 		return
 	}
 	writeJSON(w, 200, response)

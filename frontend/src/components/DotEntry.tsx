@@ -1,3 +1,4 @@
+import { DotBrowser } from './DotBrowser'
 import {useId,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import {UserRound,ArrowDown,ArrowUp,ChevronRight,EllipsisVertical,Menu,X} from 'lucide-react'
@@ -76,7 +77,7 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  const list=useRef<HTMLDivElement>(null)
  const field=useRef<HTMLTextAreaElement>(null)
  const [tab,setTab]=useState<'feed'|'automations'|'files'|'custom'>('feed')
- const [panel,show]=useState<'tasks'|null>(null)
+ const [panel,show]=useState<'tasks'|'browser'|null>(null)
  const colors=['#f0f2ff','#9edaff','#f9b8cc','#a6edcc','#fbd188']
  const {color}=profile
  const [photoError,setPhotoError]=useState(false)
@@ -207,9 +208,10 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  <button aria-label={t('dot.more')} onClick={()=>toggle(!menu)}><EllipsisVertical size={20}/></button>
  </header>
  {menu&&<div className="dot-shade" onClick={()=>toggle(false)}><div className="dot-menu">
- <button disabled>{t('dot.browser')}</button>
+ <button disabled={!view?.Name} onClick={()=>show('browser')}>{t('dot.browser')}</button>
  </div></div>}
- {panel&&<section className="dot-panel" inert={!!selected}>
+  {open&&(owner||panel==='browser')&&<DotBrowser visible={panel==='browser'} name={name} owner={owner} close={()=>show(null)}><Face profile={profile} mood="thinking"/></DotBrowser>}
+ {panel==='tasks'&&<section className="dot-panel"  inert={!!selected}>
  <div><button className="dot-return" aria-label={t('core.back')} onClick={()=>show(null)}><X size={21}/></button>
  <div style={{width:70,color,margin:'auto'}}><Face profile={profile} mood={mood}/></div>
  <h2 className="break-all">{name}</h2>

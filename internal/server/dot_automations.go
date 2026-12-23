@@ -72,6 +72,10 @@ func callDotLimited(ctx context.Context, path string, input []byte, limit int, a
 			return nil, 403
 		case 11, 12:
 			return nil, 409
+		case 20, 21:
+			return nil, 425
+		case 22, 23:
+			return nil, 503
 		case 15:
 			return nil, 429
 		}

@@ -2,6 +2,7 @@ import { test, expect, type Page, type WebSocketRoute } from '@playwright/test'
 
 // Keep Vite's React refresh preamble and production CSS. Never connect to a real account.
 test.beforeEach(async({page})=>{
+  await page.route('**/api/dot/browser',route=>route.fulfill({status:503}))
   await page.route('**/api/dot/activity', route => route.fulfill({json:{name:'EVA',items:[]}}))
   await page.route('**/api/dot/automations', route => route.fulfill({json:{name:'EVA',items:[]}}))
 })
@@ -116,7 +117,9 @@ test('profile alias and photo reach sidebar',async({page})=>{
  const actions=page.locator('.dot-menu button')
  await expect(actions).toHaveCount(1)
  await expect(actions).toHaveText('查看浏览器')
- await expect(actions).toBeDisabled()
+ await actions.click()
+ await expect(page.locator('.db-loading')).toContainText('暂不可用')
+ await expect(page.locator('.db-controls')).toHaveCount(0)
  await page.keyboard.press('Escape')
  await page.getByRole('button',{name:'打开会话列表'}).click()
  await expect(page.locator('.dot-room')).toBeHidden()
@@ -353,4 +356,39 @@ test('dot retries failed preview without sending a message or guessing ambiguous
  await expect(list.locator('.dot-file')).toHaveCount(0)
  expect(reads).toBe(3)
  expect(commands.filter(c=>c.op==='send')).toHaveLength(0)
+})
+
+test('preloads dot video before opening, reuses the offer and aborts on exit',async({page})=>{
+  let offers=0
+  await page.route('**/api/dot/browser',async route=>{
+    offers++
+    await new Promise(resolve=>setTimeout(resolve,1500))
+    await route.fulfill({status:503}).catch(()=>{})
+  })
+  await openChat(page)
+  await expect.poll(()=>offers).toBe(1)
+  await expect(page.locator('.db video')).toBeHidden()
+  await page.locator('.dot-room header button').last().click()
+  await page.locator('.dot-menu button').click()
+  await expect(page.locator('.db video')).toBeVisible()
+  await page.locator('.db-top button').click()
+  await expect(page.locator('.db video')).toBeHidden()
+  await page.getByTestId('dot-close').click()
+  await expect(page.locator('.db video')).toHaveCount(0)
+  expect(offers).toBe(1)
+})
+
+test('offline browser only wakes after explicit open',async({page})=>{
+  const calls:boolean[]=[]
+  await page.route('**/api/dot/browser',route=>{
+    const wake=route.request().postDataJSON().wake
+    calls.push(wake)
+    return route.fulfill({status:wake?503:425})
+  })
+  await openChat(page)
+  await expect.poll(()=>calls).toEqual([false])
+  await page.locator('.dot-room header button').last().click()
+  await page.locator('.dot-menu button').click()
+  await expect(page.locator('.db-loading button')).toBeVisible()
+  expect(calls).toEqual([false,true])
 })

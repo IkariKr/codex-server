@@ -35,12 +35,12 @@ type dotCommand struct {
 type dotGate struct {
 	downloads chan struct{}
 	sync.Mutex
-	tasks, activity, detail, references, reply sync.Mutex
-	tickets                                    map[string]dotTicket
-	once                                       sync.Once
-	cmds                                       chan dotCommand
-	busy, sending                              bool
-	ready                                      bool
+	tasks, activity, detail, browser, references, reply sync.Mutex
+	tickets                                             map[string]dotTicket
+	once                                                sync.Once
+	cmds                                                chan dotCommand
+	busy, sending                                       bool
+	ready                                               bool
 }
 
 func (g *dotGate) status(ready, busy bool) {
@@ -58,6 +58,7 @@ func (s *Server) registerDot() {
 	s.dot.downloads = make(chan struct{}, 4)
 	handle("GET /api/dot/attachments", s.dotNative)
 	handle("POST /api/dot/attachments", s.dotNative)
+	handle("POST /api/dot/browser", s.requireJSONContentType(s.dotNative))
 	handle("GET /api/dot/activity/detail", s.dotNative)
 	handle("GET /api/dot/activity/references", s.dotNative)
 	handle("POST /api/dot/activity/reply", s.requireJSONContentType(s.dotNative))
