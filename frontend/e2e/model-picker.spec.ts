@@ -1,0 +1,146 @@
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
+
+function model(model: string, displayName: string, efforts: string[]) {
+  return { id: model, model, displayName, defaultReasoningEffort: efforts.at(-1),
+    supportedReasoningEfforts: efforts.map(reasoningEffort => ({ reasoningEffort })) }
+}
+
+async function openApp(page: Page) {
+  const models = [
+    { ...model('one', 'Model with a very long display name for mobile screens', ['low','medium','high']), isDefault: true },
+    { ...model('two', 'Fast model', ['low','medium','high','xhigh']), additionalSpeedTiers:['fast'], serviceTiers:[{id:'priority',name:'Fast'}] },
+    model('three', 'Even model', ['minimal','low','high','xhigh']),
+    model('four', 'Fixed model', ['high']),
+    model('five', 'Plain model', []),
+  ]
+  const thread = { id:'test', preview:'History', cwd:'/demo', status:{type:'idle'}, turns:[], updatedAt:1700000000 }
+  const resetsAt = Math.floor(Date.now()/1000)+3600
+  const rateLimits = {limitId:'codex', primary:{windowDurationMins:10080,usedPercent:35,resetsAt},
+    secondary:{windowDurationMins:300,usedPercent:18,resetsAt}}
+  const turns: unknown[] = []
+  let reads = 0
+  let socket: WebSocketRoute
+  await page.addInitScript(() => localStorage.setItem('codex-server.last-thread','test'))
+  await page.route(/^https?:\/\/[^/]+\/api\//, route => route.fulfill({json:{authEnabled:false, configured:false,projects:[],assignments:{}}}))
+  await page.routeWebSocket('**/ws/dot', ws => ws.close())
+  await page.routeWebSocket('**/api/ws', ws => {
+    socket = ws
+    ws.onMessage(raw => {
+      const {id,method,params} = JSON.parse(raw.toString())
+      let result: unknown = {data:[]}
+      switch (method) {
+        case 'model/list': result={data:models}; break
+        case 'thread/list': result={data:params.archived ? [] : [thread]}; break
+        case 'thread/resume':
+        case 'thread/read': result={thread}; break
+        case 'account/rateLimits/read': reads++; result={rateLimits}; break
+        case 'turn/start':
+          turns.push(params)
+          result={turn:{id:String(turns.length),status:'completed',items:[]}}
+      }
+      ws.send(JSON.stringify({kind:'rpc_result',id,result}))
+    })
+    ws.send(JSON.stringify({kind:'status',status:{connected:true,epoch:1}}))
+  })
+  await page.goto('/')
+  const trigger = page.getByTestId('model-picker-trigger')
+  const sheet = page.getByTestId('model-picker-sheet')
+  await expect(trigger).toBeVisible()
+  return {trigger,sheet,turns,reads:()=>reads, update:(weeklyOnly=false)=>socket.send(JSON.stringify({
+    kind:'notification', method:'account/rateLimits/updated',
+    params:{rateLimits:{...rateLimits,secondary:weeklyOnly?null:{...rateLimits.secondary,usedPercent:59}}}
+  }))}
+}
+
+test('effort and Fast reach the next normal and Plan turns', async ({page}) => {
+  const {trigger,sheet,turns,reads,update} = await openApp(page)
+  await expect.poll(reads).toBe(1)
+  await trigger.click()
+  await expect(sheet).toContainText('5 小时额度')
+  await expect(sheet).toContainText('周额度')
+  await expect(sheet).toContainText('剩余 82%')
+  await expect(sheet).toContainText('剩余 65%')
+  update()
+  await expect(sheet).toContainText('剩余 41%')
+  update(true)
+  await expect(sheet).not.toContainText('5 小时额度')
+  await expect(sheet).toContainText('剩余 65%')
+  const slider = sheet.locator('.mp-fold:not([inert])').getByRole('slider')
+  const fast = sheet.locator('.mp-fold:not([inert])').getByRole('switch')
+  await expect(slider).toHaveValue('2')
+  await expect(fast).toHaveCount(0)
+  await sheet.getByText('Fast model').click()
+  await expect(slider).toHaveValue('1')
+  await slider.press('ArrowRight')
+  await fast.click()
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await expect(trigger).toContainText('高')
+  async function send() {
+    await page.locator('textarea:visible').fill('测试')
+    await page.getByTitle('发送',{exact:true}).click()
+  }
+  await send()
+  await expect.poll(()=>turns[0]).toMatchObject({model:'two', effort:'high',serviceTier:'priority'})
+  await trigger.click()
+  await expect(slider).toHaveValue('2')
+  await expect(fast).toBeChecked()
+  await sheet.getByText('Even model').click()
+  await expect(slider).toHaveValue('1')
+  await expect(fast).toHaveCount(0)
+  await sheet.getByText('Fixed model').click()
+  await expect(slider).toHaveCount(0)
+  await sheet.getByText('Plain model').click()
+  await expect(slider).toHaveCount(0)
+  await sheet.getByText('Fast model').click()
+  await expect(fast).not.toBeChecked()
+  await expect(slider).toHaveValue('1')
+  await page.mouse.click(4,4)
+  await expect(sheet).toBeHidden()
+  await trigger.click()
+  const header = sheet.locator('header')
+  await header.hover()
+  const handle = (await header.boundingBox())!
+  await page.mouse.move(handle.x + handle.width/2,handle.y+8)
+  await page.mouse.down()
+  await page.mouse.move(handle.x + handle.width/2,handle.y+95,{steps:8})
+  await page.mouse.up()
+  await expect(sheet).toBeHidden()
+  expect(reads()).toBe(1)
+  await page.getByRole('button',{name:/默认/}).click()
+  await send()
+  await expect.poll(()=>turns[1]).toMatchObject({model:'two',effort:'medium',serviceTier:'default',
+    collaborationMode:{mode:'plan',settings:{model:'two',reasoning_effort:'medium'}}})
+})
+
+for(const [width,height] of [[320,568],[390,844],[844,390],[390,360]]) {
+  test('picker fits '+width+'x'+height, async ({page})=>{
+    await page.setViewportSize({width,height})
+    const {trigger,sheet} = await openApp(page)
+    const clip = await page.locator('svg.lucide-paperclip').first().boundingBox()
+    const name = await trigger.locator('span').first().boundingBox()
+    expect(name!.x).toBeCloseTo(clip!.x, 0)
+    await expect(trigger).toBeInViewport({ratio:0.99})
+    await expect(page.getByRole('button',{name:/默认/})).toBeInViewport({ratio:0.99})
+    await trigger.click()
+    await expect(sheet).toBeInViewport({ratio:0.99})
+    await sheet.getByText('Fast model').click()
+    const slider = sheet.locator('.mp-fold:not([inert])').getByRole('slider')
+    await slider.press('Home')
+    await expect(slider).toHaveValue('0')
+    await slider.scrollIntoViewIfNeeded()
+    const bounds = (await slider.boundingBox())!
+    await page.mouse.move(bounds.x+5,bounds.y+bounds.height/2)
+    await page.mouse.down()
+    await page.mouse.move(bounds.x+bounds.width-5,bounds.y+bounds.height/2,{steps:8})
+    await page.mouse.up()
+    await expect(slider).toHaveValue('3')
+    const week = sheet.getByText('剩余 65%')
+    await week.scrollIntoViewIfNeeded()
+    await expect(week).toBeInViewport()
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await page.goBack()
+    await expect(sheet).toBeHidden()
+    await expect(trigger).toBeVisible()
+  })
+}

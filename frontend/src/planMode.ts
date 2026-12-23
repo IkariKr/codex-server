@@ -9,7 +9,7 @@ export function completedPlan(turns: TurnRecord[], expected?: string) {
 }
 
 export function collaboration(mode: 'default' | 'plan', model: string, effort: string) {
-  return { mode, settings: { model, reasoning_effort: effort, developer_instructions: null } };
+  return { mode, settings: { model, reasoning_effort: effort || null, developer_instructions: null } };
 }
 
 export function mergeFinalItems(live: TurnRecord['items'], final: TurnRecord['items'] = []) {

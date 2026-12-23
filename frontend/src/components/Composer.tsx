@@ -1,3 +1,6 @@
+import type { Selection } from '../modelSelection';
+import type { UsageState } from './ModelUsage';
+import { ModelPicker } from './ModelPicker';
 import { t } from '../i18n.ts';
 import { shortcut, choices, parseCommand, referencedSkills, type Skill, type Choice } from '../shortcuts';
 import { Box, Target, ListChecks, Shrink } from 'lucide-react';
@@ -15,12 +18,11 @@ interface Props {
   disabled: boolean;
   isTurnActive: boolean;
   models: ModelInfo[];
-  selectedModel: string;
-  effort: string;
+  selection: Selection;
+  modelUsage: UsageState;
   mode: 'default' | 'plan';
   blockedReason?: string;
-  onModelChange: (m: string) => void;
-  onEffortChange: (e: string) => void;
+  onSelectionChange: (next: Selection) => void;
   onModeChange: (m: 'default' | 'plan') => void;
   cwd?: string;
   rpc: <T>(method: string, params: Record<string, unknown>) => Promise<T>;
@@ -34,12 +36,10 @@ export function Composer({
   disabled,
   isTurnActive,
   models,
-  selectedModel,
-  effort,
+  selection, modelUsage,
   mode,
   blockedReason,
-  onModelChange,
-  onEffortChange,
+  onSelectionChange,
   onModeChange,
   onSend,
   onInterrupt,
@@ -88,18 +88,7 @@ export function Composer({
   const composingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const activeModel = models.find((m) => m.model === selectedModel) || models[0];
-  const effortNames = new Map([
-    ['none', t('input.noEffort')], ['minimal', t('input.minimal')], ['low', t('input.low')],
-    ['medium', t('input.medium')], ['high', t('input.high')], ['xhigh', t('input.xhigh')],
-  ]);
-  const efforts = activeModel?.supportedReasoningEfforts?.map((x) => x.reasoningEffort) || [
-    'low',
-    'medium',
-    'high',
-    'xhigh',
-  ];
-
+  const selectedModel = selection.model;
   const inputDisabled = disabled || Boolean(blockedReason);
 
   const [caret, setCaret] = useState(0);
@@ -373,32 +362,7 @@ export function Composer({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] text-slate-400">
-          {models.length > 0 && (
-            <select
-              aria-label={t('input.model')}
-              value={selectedModel}
-              onChange={(e) => onModelChange(e.target.value)}
-              className="min-w-0 truncate rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 outline-none"
-            >
-              {models.map((m) => (
-                <option key={m.model} value={m.model}>
-                  {m.displayName || m.model}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <label className="flex shrink-0 items-center rounded-lg border border-slate-800 bg-slate-900 pl-2 text-slate-200">
-            <span className="hidden sm:inline">{t('input.effort')}:</span>
-            <select
-              aria-label={t('input.effort')}
-              value={effort}
-              onChange={(e) => onEffortChange(e.target.value)}
-              className="bg-slate-900 py-1 pr-1 capitalize sm:pl-1 sm:normal-case"
-            >
-              {efforts.map(ef => <option key={ef} value={ef}>{effortNames.get(ef) ?? ef}</option>)}
-            </select>
-          </label>
+          <ModelPicker models={models} selection={selection} onChange={onSelectionChange} usage={modelUsage} />
 
           <button
             type="button"

@@ -85,6 +85,9 @@ export interface ModelInfo {
   displayName: string;
   description?: string;
   isDefault?: boolean;
+  serviceTiers?: Array<{ id: string; name?: string; description?: string }>;
+  additionalSpeedTiers?: string[];
+  defaultServiceTier?: string | null;
   defaultReasoningEffort?: string;
   supportedReasoningEfforts?: Array<{ reasoningEffort: string; description?: string }>;
 }

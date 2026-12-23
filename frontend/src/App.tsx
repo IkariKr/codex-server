@@ -1,3 +1,5 @@
+import { emptySelection, selectModel, fastTier } from './modelSelection';
+import { useModelUsage } from './components/ModelUsage';
 import { t as tr } from './i18n.ts';
 import { findLastThread, lastThread, rememberThread } from './startup';
 import { contextUsage, type ContextUsage } from './contextUsage';
@@ -57,8 +59,8 @@ export function App() {
   const [livePlanByThread, setLivePlanByThread] = useState<Record<string, string>>({});
   const [pendingRequests, setPendingRequests] = useState<PendingServerRequest[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
-  const [selectedModel, setSelectedModel] = useState('');
-  const [effort, setEffort] = useState('high');
+  const [selection, setSelection] = useState(emptySelection);
+  const {model: selectedModel, effort} = selection;
   const [modes, setModes] = useState<Record<string, 'default' | 'plan'>>({});
   const mode = modes[activeThreadId || ''] || 'default';
   const setMode = (next: 'default' | 'plan') => {
@@ -196,14 +198,10 @@ export function App() {
 
       const mList = modelsRes?.data || [];
       setModels(mList);
-      if (mList.length > 0) {
-        setSelectedModel((prev) => {
-          if (prev) return prev;
-          const def = mList.find((m) => m.isDefault) || mList[0];
-          if (def.defaultReasoningEffort) setEffort(def.defaultReasoningEffort);
-          return def.model;
-        });
-      }
+      setSelection(prev => {
+        const model = mList.find(m => m.model === prev.model) ?? mList.find(m => m.isDefault) ?? mList[0];
+        return model ? selectModel(model, prev) : emptySelection;
+      });
       if (startup.current) {
         const saved = lastThread();
         const target = await findLastThread(saved, activeRes.data, archRes.data, async id => {
@@ -645,7 +643,8 @@ export function App() {
       const turnParams: Record<string, unknown> = {
         threadId: activeThreadId,
         input,
-        effort,
+        effort: effort || undefined,
+        serviceTier: selection.fast ? fastTier(models.find(m => m.model === selectedModel)) ?? 'default' : 'default',
       };
       if (selectedModel) {
         turnParams.model = selectedModel;
@@ -720,6 +719,7 @@ export function App() {
   };
 
   const effectiveConnected = wsOpen && status.connected;
+  const modelUsage = useModelUsage(clientRef.current, effectiveConnected);
   useEffect(() => {
     if (!effectiveConnected) return;
     const visible = () => { if (!document.hidden) void refreshPins(); };
@@ -1136,12 +1136,10 @@ export function App() {
             disabled={!effectiveConnected || !activeThreadId || !!controls.draft}
             isTurnActive={isTurnActive}
             models={models}
-            selectedModel={selectedModel}
-            effort={effort}
+            selection={selection} modelUsage={modelUsage}
             mode={mode}
             blockedReason={composerBlockedReason}
-            onModelChange={setSelectedModel}
-            onEffortChange={setEffort}
+            onSelectionChange={setSelection}
             onModeChange={setMode}
             cwd={activeThread?.cwd}
             rpc={async (method, params) => {
