@@ -93,7 +93,7 @@ function Get-Listener {
     if ($proc.Path -ne $exe) { throw 'Port owned by a different executable' }
     $line=(Get-CimInstance Win32_Process -Filter "ProcessId=$($proc.Id)").CommandLine
     $expected=($arguments -join ' ')
-    if (($line.Replace('"','') -cne "$exe $expected")) { throw 'Launch arguments changed, refusing replacement' }
+    if (($line.TrimEnd().Replace('"','') -cne "$exe $expected")) { throw 'Launch arguments changed, refusing replacement' }
     return $proc
 }
 
@@ -146,6 +146,8 @@ function Install-Pair([string]$Dir,[string]$Kind) {
         $src=Join-Path $Dir $name
         $dest=Join-Path $install $name
         if (Test-Path -LiteralPath $src) {
+            if ((Test-Path -LiteralPath $dest) -and
+                (Get-FileHash -LiteralPath $src).Hash -eq (Get-FileHash -LiteralPath $dest).Hash) { continue }
             $tmp="$dest.$stamp.tmp"
             Copy-Item -LiteralPath $src -Destination $tmp
             [IO.File]::Move($tmp,$dest,$true)
