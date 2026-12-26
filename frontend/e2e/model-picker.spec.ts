@@ -5,7 +5,7 @@ function model(model: string, displayName: string, efforts: string[]) {
     supportedReasoningEfforts: efforts.map(reasoningEffort => ({ reasoningEffort })) }
 }
 
-async function openApp(page: Page, long = false) {
+async function openApp(page: Page, long = false, multi = false) {
   const models = [
     { ...model('one', 'Model with a very long display name for mobile screens', ['low','medium','high']), isDefault: true },
     { ...model('two', 'Fast model', ['low','medium','high','xhigh']), additionalSpeedTiers:['fast'], serviceTiers:[{id:'priority',name:'Fast'}] },
@@ -14,6 +14,7 @@ async function openApp(page: Page, long = false) {
     model('five', 'Plain model', []),
   ]
   const thread = { id:'test', preview:'History', cwd:'/demo', status:{type:'idle'}, turns:long?[{id:'a',status:'inProgress',items:[{type:'agentMessage',id:'b',text:'Long history '.repeat(500)}]}]:[], updatedAt:1700000000 }
+  const other={...thread,id:'other',preview:'Other'}
   const resetsAt = Math.floor(Date.now()/1000)+3600
   const rateLimits = {limitId:'codex', primary:{windowDurationMins:10080,usedPercent:35,resetsAt},
     secondary:{windowDurationMins:300,usedPercent:18,resetsAt}}
@@ -30,9 +31,9 @@ async function openApp(page: Page, long = false) {
       let result: unknown = {data:[]}
       switch (method) {
         case 'model/list': result={data:models}; break
-        case 'thread/list': result={data:params.archived ? [] : [thread]}; break
+        case 'thread/list': result={data:params.archived ? [] : multi ? [thread,other] : [thread]}; break
         case 'thread/resume':
-        case 'thread/read': result={thread}; break
+        case 'thread/read': result={thread:params.threadId==='other'?other:thread}; break
         case 'account/rateLimits/read': reads++; result={rateLimits}; break
         case 'turn/start':
           turns.push(params)
@@ -182,3 +183,34 @@ test('short upward scroll survives foreground stream updates', async ({page})=>{
   await expect(list).toContainText('resumed')
   expect(await list.evaluate(el=>el.scrollTop)).toBe(before)
 })
+
+for (const action of ['reload','switch']) {
+  test('effort survives '+action, async ({page})=>{
+    const {trigger,sheet,turns}=await openApp(page,false,true)
+    const slider=sheet.locator('.mp-fold:not([inert])').getByRole('slider')
+    await trigger.click()
+    await sheet.getByText('Fast model').click()
+    await slider.press('ArrowLeft')
+    if(action==='reload') await sheet.getByRole('switch').click()
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+    async function select(id:string){
+      await page.getByRole('button',{name:'打开会话列表'}).click()
+      await page.locator('[data-thread-id="'+id+'"]:visible').first().click()
+    }
+    if(action==='reload') await page.reload()
+    else {
+      await select('other')
+      await trigger.click()
+      await sheet.getByText('Even model').click()
+      await page.keyboard.press('Escape')
+      await expect(sheet).toBeHidden()
+      await select('test')
+    }
+    await expect(trigger).toContainText('Fast model',{timeout:2500})
+    await expect(trigger).toContainText('低')
+    await page.locator('textarea:visible').fill('test')
+    await page.getByTitle('发送',{exact:true}).click()
+    await expect.poll(()=>turns[0]).toMatchObject({threadId:'test',model:'two',effort:'low',serviceTier:'default'})
+  })
+}

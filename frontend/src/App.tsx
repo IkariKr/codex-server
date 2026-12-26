@@ -1,4 +1,4 @@
-import { emptySelection, selectModel, fastTier } from './modelSelection';
+import { emptySelection, selectModel, fastTier, readSelection, saveSelection, type Selection } from './modelSelection';
 import { useModelUsage } from './components/ModelUsage';
 import { t as tr } from './i18n.ts';
 import { findLastThread, lastThread, rememberThread } from './startup';
@@ -59,7 +59,18 @@ export function App() {
   const [livePlanByThread, setLivePlanByThread] = useState<Record<string, string>>({});
   const [pendingRequests, setPendingRequests] = useState<PendingServerRequest[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
-  const [selection, setSelection] = useState(emptySelection);
+  const [choices, setChoices] = useState(() => new Map<string, Selection>());
+  const selection = useMemo(() => {
+    const prev = activeThreadId ? choices.get(activeThreadId) ?? readSelection(activeThreadId) : emptySelection;
+    const saved = models.find(m => m.model === prev.model);
+    const model = saved ?? models.find(m => m.isDefault) ?? models[0];
+    return model ? selectModel(model, saved ? prev : emptySelection) : emptySelection;
+  }, [activeThreadId, choices, models]);
+  function setSelection(next: Selection) {
+    if (!activeThreadId) return;
+    setChoices(prev => new Map(prev).set(activeThreadId, next));
+    saveSelection(activeThreadId, next);
+  }
   const {model: selectedModel, effort} = selection;
   const [modes, setModes] = useState<Record<string, 'default' | 'plan'>>({});
   const mode = modes[activeThreadId || ''] || 'default';
@@ -198,10 +209,6 @@ export function App() {
 
       const mList = modelsRes?.data || [];
       setModels(mList);
-      setSelection(prev => {
-        const model = mList.find(m => m.model === prev.model) ?? mList.find(m => m.isDefault) ?? mList[0];
-        return model ? selectModel(model, prev) : emptySelection;
-      });
       if (startup.current) {
         const saved = lastThread();
         const target = await findLastThread(saved, activeRes.data, archRes.data, async id => {
