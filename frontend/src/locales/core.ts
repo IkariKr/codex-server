@@ -194,6 +194,7 @@ export default {
   'core.login': ["登录失败", "登入失敗", "Login failed"],
   'core.upload': ["上传失败", "上傳失敗", "Upload failed"],
   'core.openSidebar': ['打开会话列表','開啟對話清單','Open conversations'],
+  'core.settings': ['设置','設定','Settings'],
   'core.closeSidebar': ['关闭会话列表','關閉對話清單','Close conversations'],
   'core.rpcError': ['RPC 请求失败','RPC 請求失敗','RPC error'],
   'core.invalidPassword': ['密码错误','密碼錯誤','Invalid password'],

@@ -590,3 +590,23 @@ func pbkdf2SHA256(password, salt []byte, iter, keyLen int) []byte {
 	}
 	return dk[:keyLen]
 }
+
+// RevokeSession invalidates a login without disclosing its token to the web client.
+func (m *Manager) RevokeSession(hash string) bool {
+	if m.noAuth {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.syncFromDiskLocked(true)
+	entry, ok := m.sessions[hash]
+	if !ok {
+		return false
+	}
+	delete(m.sessions, hash)
+	if err := m.saveSessionsLocked(); err != nil {
+		m.sessions[hash] = entry
+		return false
+	}
+	return true
+}

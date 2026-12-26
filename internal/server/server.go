@@ -31,6 +31,7 @@ const (
 
 // Config defines HTTP server settings for codex-server.
 type Config struct {
+	Version             string
 	DataDir             string
 	Auth                *auth.Manager
 	Hub                 *appserver.Hub
@@ -40,12 +41,15 @@ type Config struct {
 }
 
 type activeWS struct {
+	platform  string
+	since     time.Time
 	tokenHash string
 	cancel    context.CancelFunc
 }
 
 // Server serves the codex-server REST, WebSocket, upload, and SPA endpoints.
 type Server struct {
+	push    pushService
 	queues  *queueService
 	dot     dotGate
 	images  imageIndex
@@ -124,6 +128,9 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) registerRoutes() {
 	s.registerDot()
+	s.registerPush()
+	s.mux.HandleFunc("GET /api/desktop-link", s.requireAuth(s.handleDesktopLink))
+	s.systemRoutes()
 	s.mux.HandleFunc("GET /api/projects", s.requireAuth(s.handleProjects))
 	for _, op := range []string{"read", "download"} {
 		s.mux.HandleFunc("POST /api/files/"+op, s.requireSameOrigin(s.requireAuth(s.requireJSONContentType(s.handleWorkspaceFile))))
@@ -497,7 +504,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	entry := &activeWS{tokenHash: tokenHash, cancel: cancel}
+	entry := &activeWS{platform: devicePlatform(r.UserAgent()), since: time.Now(), tokenHash: tokenHash, cancel: cancel}
 	s.wsMu.Lock()
 	s.wsConns[entry] = struct{}{}
 	s.wsMu.Unlock()

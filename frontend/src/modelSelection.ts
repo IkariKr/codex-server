@@ -7,6 +7,13 @@ export function levels(m: ModelInfo) {
   return [...new Set(m.supportedReasoningEfforts?.map(x => x.reasoningEffort).filter(Boolean))];
 }
 
+export function filterEfforts(model:ModelInfo, hidden:string[]): ModelInfo {
+  if (!Array.isArray(hidden)||!hidden.length) return model
+  const visible=model.supportedReasoningEfforts?.filter(x=>!hidden.includes(x.reasoningEffort))
+  if (!visible?.length) return model
+  return {...model,supportedReasoningEfforts:visible}
+}
+
 export function fastTier(m?: ModelInfo) {
   const tiers = [...(m?.serviceTiers ?? []).map(t => t.id), ...(m?.additionalSpeedTiers ?? []), m?.defaultServiceTier];
   return tiers.some(id => id === 'priority' || id === 'fast') ? 'priority' : undefined;

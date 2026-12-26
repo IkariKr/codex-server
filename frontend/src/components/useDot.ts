@@ -3,7 +3,7 @@ import {t} from '../i18n'
 import {echoed,joinPages,stripReceipt,type Message,type View} from '../dotMessages'
 
 type Pending={text:string,before:Message[],failed:boolean}
-export function useDot(){
+export function useDot(enabled=true){
  const socket=useRef<WebSocket|null>(null)
  const [attempt,retry]=useState(0)
  const [view,setView]=useState<View>()
@@ -60,6 +60,7 @@ export function useDot(){
    return true
  }
  useEffect(()=>{
+   if(!enabled){setConnected(false);return}
    let disposed=false, timer=0, deadline=0
    const abort=new AbortController()
    let ws:WebSocket|undefined
@@ -138,6 +139,6 @@ export function useDot(){
      window.removeEventListener('online',resume)
      document.removeEventListener('visibilitychange',resume)
      disposed=true;clearTimeout(deadline);abort.abort();ws?.close();clearTimeout(timer);clearTimeout(pageTimer.current);clearTimeout(ackTimer.current);loading.current=false}
- },[attempt])
+ },[attempt,enabled])
  return {view,error,connected,waiting,pending,history,send,searching,findTasks,archive,restore:()=>update(),latest:()=>action('live'),reconnect:()=>{failures.current=0;retry(x=>x+1)}}
 }

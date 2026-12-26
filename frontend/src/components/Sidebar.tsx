@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom';
 import { useProjectOrder } from '../useProjectOrder';
 import { projectGroups, otherThreads, pathKey, type Catalog } from '../threadList';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pin, Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { preferences as devicePrefs } from '../preferences';
+import { Pin, Settings, Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { ThreadSummary } from '../types';
 import { folderLabel, formatRelativeTime } from '../utils/markdown';
 
@@ -18,6 +19,7 @@ function preferences(): { added: string[]; hidden: string[] } {
 }
 
 interface Props {
+  onSettings: () => void;
   catalog: Catalog | null;
   pageError: boolean;
   threads: ThreadSummary[];
@@ -149,6 +151,7 @@ function ThreadRow({ item: t, other, pins, receipts, activeThreadId, waitingUser
 }
 
 export function Sidebar({
+  onSettings,
   catalog, pageError,
   threads,
   pins, pinError, receipts, archivedThreads,
@@ -186,6 +189,7 @@ export function Sidebar({
     try { localStorage.setItem(collapseKey, JSON.stringify(collapsed)); } catch { /* session only */ }
   }, [collapsed]);
   const [customCwd, setCustomCwd] = useState('');
+  useEffect(() => { if (newPathModal) setCustomCwd(devicePrefs().directory) }, [newPathModal]);
 
   const list = showArchived ? archivedThreads : threads;
 
@@ -316,7 +320,7 @@ export function Sidebar({
   return (
     <>
       {open && (
-        <div
+        <button type="button" aria-label={tr('core.closeSidebar')}
           className="fixed inset-0 z-30 bg-black/60 backdrop-blur-xs lg:hidden"
           onClick={dismissSidebar}
         />
@@ -342,22 +346,12 @@ export function Sidebar({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setCustomCwd(grouped.find(([dir]) => dir !== otherThreads)?.[0] || '');
-                setNewPathModal(true);
-              }}
-              title={tr('core.new')}
-              className="rounded-lg p-1.5 text-sky-400 hover:bg-sky-500/15"
+              onClick={onSettings}
+              aria-label={tr('core.settings')}
+              title={tr('core.settings')}
+              className="rounded-lg p-1.5 text-slate-400 hover:text-slate-100"
             >
-              <Plus className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              aria-label={tr('core.closeSidebar')}
-              onClick={dismissSidebar}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 lg:hidden"
-            >
-              <X className="h-4 w-4" />
+              <Settings className="h-4 w-4" />
             </button>
           </div>
         </div>

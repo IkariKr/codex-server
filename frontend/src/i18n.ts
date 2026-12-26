@@ -18,8 +18,15 @@ export function resolveLocale(preferences: readonly string[]): Locale {
   return 'en';
 }
 
+function preferredLocale(): Locale | undefined {
+  try {
+    const value = JSON.parse(localStorage.getItem('codex-server.preferences.v1') || '{}').language
+    return languages.find(lang => lang === value)
+  } catch { return undefined }
+}
+
 export const locale = typeof window === 'undefined' ? 'zh-CN' :
-  resolveLocale(navigator.languages?.length ? navigator.languages : [navigator.language]);
+  preferredLocale() ?? resolveLocale(navigator.languages?.length ? navigator.languages : [navigator.language]);
 
 export function translate(language: Locale, key: keyof typeof messages, values: Record<string, unknown> = {}) {
   return messages[key][languages.indexOf(language)].replace(/\{(\w+)\}/g,

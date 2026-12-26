@@ -1,5 +1,7 @@
 import { useMessageQueue, type QueueDraft } from './messageQueue';
-import { emptySelection, selectModel, fastTier, readSelection, saveSelection, type Selection } from './modelSelection';
+import { SettingsSheet, readDefaults } from './components/SettingsSheet'
+import { preferences, usePreferences } from './preferences'
+import { filterEfforts, emptySelection, selectModel, fastTier, readSelection, saveSelection, type Selection } from './modelSelection';
 import { useModelUsage } from './components/ModelUsage';
 import { t as tr } from './i18n.ts';
 import { findLastThread, lastThread, rememberThread } from './startup';
@@ -61,12 +63,15 @@ export function App() {
   const [pendingRequests, setPendingRequests] = useState<PendingServerRequest[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [choices, setChoices] = useState(() => new Map<string, Selection>());
+  const {hiddenEfforts}=usePreferences()
+  const pickerModels=useMemo(()=>models.map(model=>filterEfforts(model,hiddenEfforts)),[models,hiddenEfforts])
   const selection = useMemo(() => {
     const prev = activeThreadId ? choices.get(activeThreadId) ?? readSelection(activeThreadId) : emptySelection;
+    const models=pickerModels
     const saved = models.find(m => m.model === prev.model);
     const model = saved ?? models.find(m => m.isDefault) ?? models[0];
     return model ? selectModel(model, saved ? prev : emptySelection) : emptySelection;
-  }, [activeThreadId, choices, models]);
+  }, [activeThreadId, choices, pickerModels]);
   function setSelection(next: Selection) {
     if (!activeThreadId) return;
     setChoices(prev => new Map(prev).set(activeThreadId, next));
@@ -82,6 +87,7 @@ export function App() {
   const startup = useRef(true);
   const [landing, setLanding] = useState<'loading' | 'ready' | 'error'>('loading');
   const [newPathModal, setNewPathModal] = useState(false);
+  const [settingsOpen,setSettingsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [pageError, setPageError] = useState(false);
@@ -211,7 +217,7 @@ export function App() {
       const mList = modelsRes?.data || [];
       setModels(mList);
       if (startup.current) {
-        const saved = lastThread();
+        const saved = preferences().restore && !preferences().startDot ? lastThread() : null;
         const target = await findLastThread(saved, activeRes.data, archRes.data, async id => {
           const page = await client.rpc<{ data: ThreadSummary[] }>('thread/list', {
             includedThreadIds: [id], archived: false, limit: 1,
@@ -554,6 +560,12 @@ export function App() {
         experimentalRawEvents: false,
       });
       if (res?.thread) {
+        const threadId = res.thread.id
+        const defaults = await readDefaults(client, models, cwd).catch(()=>null)
+        if (defaults) {
+          saveSelection(threadId, defaults)
+          setChoices(prev => new Map(prev).set(threadId, defaults))
+        }
         setThreads((prev) => [res.thread, ...prev.filter((x) => x.id !== res.thread.id)]);
         setTurnsByThread((prev) => ({ ...prev, [res.thread.id]: res.thread.turns || [] }));
         setActiveThreadId(res.thread.id);
@@ -957,7 +969,9 @@ export function App() {
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#0b0f17] text-slate-100">
+      {settingsOpen && <SettingsSheet cwd={activeThread?.cwd} threadId={activeThreadId ?? undefined} client={clientRef.current} models={models} usage={modelUsage} selection={selection} close={()=>setSettingsOpen(false)} />}
       <Sidebar
+        onSettings={()=>setSettingsOpen(true)}
         onOpenSidebar={() => setSidebarOpen(true)}
         pins={pins} pinError={pinError} receipts={receipts}
         catalog={catalog}
@@ -1154,13 +1168,14 @@ export function App() {
 
         <div hidden={!activeThreadId} className="shrink-0">
           <Composer
+            client={clientRef.current}
             messages={messages}
             turnId={activeTurn?.id}
             threadId={activeThreadId}
             usage={activeThreadId ? usage[activeThreadId] : null}
             disabled={!effectiveConnected || !activeThreadId || !!controls.draft}
             isTurnActive={isTurnActive}
-            models={models}
+            models={pickerModels}
             selection={selection} modelUsage={modelUsage}
             mode={mode}
             blockedReason={composerBlockedReason}

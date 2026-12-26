@@ -1,11 +1,24 @@
 type WindowLimit = {usedPercent:number;windowDurationMins?:number|null;resetsAt?:number|null}
+export type ResetCredit = {
+  id: string
+  resetType: string
+  status: string
+  grantedAt: number
+  expiresAt: number | null
+  title?: string | null
+  description?: string | null
+}
 export type Snapshot = {
+  limitName?:string|null
+  credits?:{balance:string|null;hasCredits:boolean;unlimited:boolean}|null
   limitId?:string|null
   normalModelSlug?:string|null
   primary?:WindowLimit|null
   secondary?:WindowLimit|null
 }
 export type RateLimits = {
+  accountId?:string|null
+  rateLimitResetCredits?:{availableCount:number;credits:ResetCredit[]|null}|null
   rateLimits?:Snapshot
   rateLimitsByLimitId?:Record<string,Snapshot>|null
 }

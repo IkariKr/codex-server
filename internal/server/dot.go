@@ -323,6 +323,8 @@ func (s *Server) runDot() {
 	defer tick.Stop()
 	started := time.Now()
 	var name, last string
+	var priorDot dotMessage
+	var seenLive bool
 	var history, requested, entered bool
 	var submit, lost, pageDeadline time.Time
 	var historyUntil time.Time
@@ -396,6 +398,14 @@ func (s *Server) runDot() {
 				if history {
 					reader.push(b)
 				} else {
+					if n := len(view.Messages); n > 0 {
+						latest := view.Messages[n-1]
+						if seenLive && latest.Role == "dot" && (priorDot.Role != "dot" || latest.Time != priorDot.Time || (!strings.HasPrefix(latest.Text, priorDot.Text) && !strings.HasPrefix(priorDot.Text, latest.Text))) {
+							s.push.notify("dot")
+						}
+						priorDot = latest
+					}
+					seenLive = true
 					live = b
 					for peer := range peers {
 						peer.push(b)

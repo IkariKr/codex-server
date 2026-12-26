@@ -1,3 +1,4 @@
+import {usePreferences} from '../preferences'
 import { DotBrowser } from './DotBrowser'
 import {useId,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
@@ -68,12 +69,10 @@ export function DotEntry(props:EntryProps){
 }
 
 function ConnectedDot({onOpenSidebar,onEnter}:EntryProps){
- const [profile,save]=useState<Profile>(()=>{
-   try{return {...defaults,color:localStorage.getItem('dot.color')||defaults.color,...JSON.parse(localStorage.getItem('dot.profile')||'{}')}}catch{return defaults}
- })
- useEffect(()=>{try{localStorage.setItem('dot.profile',JSON.stringify(profile))}catch{/* session only */}},[profile])
- const [open,setOpen]=useState(false)
- const d=useDot()
+ const [profile,save]=useProfile()
+ const prefs=usePreferences()
+ const [open,setOpen]=useState(()=>prefs.startDot && performance.now()<10000 && !navigator.userActivation?.hasBeenActive && !document.querySelector("dialog[open]"))
+ const d=useDot(open||prefs.resident)
  const [unread,mark]=useState(false)
  const last=useRef<string|null>(null)
  useEffect(()=>{
@@ -103,9 +102,10 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  const field=useRef<HTMLTextAreaElement>(null)
  const [tab,setTab]=useState<'feed'|'automations'|'files'|'custom'>('feed')
  const [panel,show]=useState<'tasks'|'browser'|null>(null)
- const colors=['#f0f2ff','#9edaff','#f9b8cc','#a6edcc','#fbd188']
+
+ const prefs=usePreferences()
  const {color}=profile
- const [photoError,setPhotoError]=useState(false)
+
  const [menu,toggle]=useState(false)
  const [draft,edit]=useState('')
  const [away,setAway]=useState(false)
@@ -244,7 +244,7 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  {menu&&<div className="dot-shade" onClick={()=>toggle(false)}><div className="dot-menu">
  <button disabled={!view?.Name} onClick={()=>show('browser')}>{t('dot.browser')}</button>
  </div></div>}
-  {open&&(owner||panel==='browser')&&<DotBrowser visible={panel==='browser'} name={name} owner={owner} close={()=>show(null)}><Face profile={profile} mood="thinking"/></DotBrowser>}
+  {open&&((owner&&prefs.preload)||panel==='browser')&&<DotBrowser visible={panel==='browser'} name={name} owner={owner} close={()=>show(null)}><Face profile={profile} mood="thinking"/></DotBrowser>}
  {panel==='tasks'&&<section className="dot-panel"  inert={!!selected}>
  <div><button className="dot-return" aria-label={t('core.back')} onClick={()=>show(null)}><X size={21}/></button>
  <div style={{width:70,color,margin:'auto'}}><Face profile={profile} mood={mood}/></div>
@@ -255,17 +255,7 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  <button key={key} role="tab" aria-selected={tab===key} onClick={()=>setTab(key)}>{t(`dot.${key}`)}</button>)}
  </div>
  <div role="tabpanel" aria-label={t(`dot.${tab}`)}>
- {tab==='custom'?<details className="dot-role"><summary><UserRound size={18}/>{t('dot.role')}<ChevronRight size={16}/></summary>
- <label className="block text-sm text-neutral-400">{t('dot.personal')}
-  <input className="my-3 w-full rounded-xl bg-white/10 p-3" aria-label={t('dot.personal')} maxLength={32} value={profile.alias} placeholder={view?.Name} onChange={e=>save({...profile,alias:e.target.value})}/></label>
- <div className="flex justify-between text-sky-300"><label className="cursor-pointer">{t('dot.photo')}<input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp" onChange={async e=>{
- const file=e.target.files?.[0];if(!file)return
- e.target.value='';setPhotoError(false)
- try{save({...profile,photo:await thumbnail(file)})}catch{setPhotoError(true)}
- }}/></label><button onClick={()=>save({...defaults,name:profile.name})}>{t('dot.reset')}</button></div>
- {photoError&&<p>{t('core.failed')}</p>}
- <div className="flex flex-wrap justify-center gap-3 py-3">
- {colors.map((c,i)=><button key={c} aria-label={t('dot.avatar')+' '+(i+1)} aria-pressed={c===color&&!profile.photo} style={{color:c}} className="size-10 rounded-full p-1 aria-pressed:ring-2" onClick={()=>save({...profile,color:c,photo:''})}><Cloud/></button>)}</div></details>
+ {tab==='custom'?<Role profile={profile} save={save}/>
  :view?.Name&&d.connected?<DotAutomations list={tab==='automations'?schedules:activityList} activity={tab!=='automations'} files={tab==='files'} onSelect={select}/>:<p>{d.error||t('dot.loading')}</p>}
  </div>
  </div></section>}
@@ -316,4 +306,38 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  </form>}
  </footer></>}
  </dialog>
+}
+
+function useProfile(){
+ const [profile,setProfile]=useState<Profile>(()=>{
+   try{return {...defaults,color:localStorage.getItem('dot.color')||defaults.color,...JSON.parse(localStorage.getItem('dot.profile')||'{}')}}catch{return defaults}
+ })
+ useEffect(()=>{try{localStorage.setItem('dot.profile',JSON.stringify(profile))}catch{/* session only */}},[profile])
+
+ useEffect(()=>{
+   const sync=(event:Event)=>setProfile((event as CustomEvent<Profile>).detail)
+   window.addEventListener('dot-profile',sync)
+   return ()=>window.removeEventListener('dot-profile',sync)
+ },[])
+ return [profile,(detail:Profile)=>{setProfile(detail);window.dispatchEvent(new CustomEvent('dot-profile',{detail}))}] as const
+}
+export function DotRole(){
+ const [profile,save]=useProfile()
+ return <Role profile={profile} save={save} expanded/>
+}
+function Role({profile,save,expanded}:{profile:Profile,save:(p:Profile)=>void,expanded?:boolean}){
+ const colors=['#f0f2ff','#9edaff','#f9b8cc','#a6edcc','#fbd188']
+ const [photoError,setPhotoError]=useState(false)
+ const {color}=profile
+ return <details className="dot-role" open={expanded}><summary><UserRound size={18}/>{t('dot.role')}<ChevronRight size={16}/></summary>
+ <label className="block text-sm text-neutral-400">{t('dot.personal')}
+  <input className="my-3 w-full rounded-xl bg-white/10 p-3" aria-label={t('dot.personal')} maxLength={32} value={profile.alias} placeholder={profile.name} onChange={e=>save({...profile,alias:e.target.value})}/></label>
+ <div className="flex justify-between text-sky-300"><label className="cursor-pointer">{t('dot.photo')}<input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp" onChange={async e=>{
+ const file=e.target.files?.[0];if(!file)return
+ e.target.value='';setPhotoError(false)
+ try{save({...profile,photo:await thumbnail(file)})}catch{setPhotoError(true)}
+ }}/></label><button onClick={()=>save({...defaults,name:profile.name})}>{t('dot.reset')}</button></div>
+ {photoError&&<p>{t('core.failed')}</p>}
+ <div className="flex flex-wrap justify-center gap-3 py-3">
+ {colors.map((c,i)=><button key={c} aria-label={t('dot.avatar')+' '+(i+1)} aria-pressed={c===color&&!profile.photo} style={{color:c}} className="size-10 rounded-full p-1 aria-pressed:ring-2" onClick={()=>save({...profile,color:c,photo:''})}><Cloud/></button>)}</div></details>
 }

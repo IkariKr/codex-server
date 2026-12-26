@@ -1,3 +1,7 @@
+import { usePrediction } from './usePrediction'
+import type { CodexWSClient } from '../api/client'
+import { locale } from '../i18n'
+import { usePreferences } from '../preferences';
 import { MessageQueue } from './MessageQueue';
 import type { MessageQueueState, QueueItem } from '../messageQueue';
 import type { Selection } from '../modelSelection';
@@ -25,6 +29,7 @@ function useThreadValue<T>(threadId: string | null, initial: T) {
 }
 
 interface Props {
+  client: CodexWSClient | null;
   messages: MessageQueueState;
   turnId?: string;
   threadId: string | null;
@@ -46,7 +51,7 @@ interface Props {
 }
 
 export function Composer({
-  threadId, usage, cwd, rpc, messages, turnId,
+  client, threadId, usage, cwd, rpc, messages, turnId,
   disabled,
   isTurnActive,
   models,
@@ -60,7 +65,8 @@ export function Composer({
   onUnauthorized,
 }: Props) {
   const [text, setText] = useThreadValue(threadId, '');
-  const queuing = isTurnActive || !!messages.queue?.items.length;
+  const prefs = usePreferences()
+  const queuing = (isTurnActive && !prefs.steer) || (!isTurnActive && !!messages.queue?.items.length);
   const textarea = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const el = textarea.current;
@@ -106,6 +112,9 @@ export function Composer({
   const selectedModel = selection.model;
   const inputDisabled = disabled || Boolean(blockedReason);
 
+  const {prediction, discard} = usePrediction(client, threadId,
+    prefs.predictions && !inputDisabled && !sending && !text && !attachments.length && !messages.queue?.items.length);
+  const suggestion = !isTurnActive && prediction;
   const [caret, setCaret] = useState(0);
   const [dismissed, dismiss] = useState(false);
   const [index, highlight] = useState(0);
@@ -124,10 +133,12 @@ export function Composer({
   useEffect(() => {
     if (!visible) return;
     let stale = false;
-    rpcRef.current<{ data: { skills: Skill[] }[] }>('skills/list', { cwds: cwd ? [cwd] : [] })
+    const reload = () => rpcRef.current<{ data: { skills: Skill[] }[] }>('skills/list', { cwds: cwd ? [cwd] : [] })
       .then(r => { if (!stale) setCatalog({cwd, skills:r.data.flatMap(d => d.skills)}); })
       .catch(() => { if (!stale) setErrorText(t('input.skillsFail')); });
-    return () => { stale = true; };
+    void reload()
+    window.addEventListener('codex-skills-changed',reload)
+    return () => { stale = true; window.removeEventListener('codex-skills-changed',reload) };
   }, [visible, cwd, threadId]);
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -141,6 +152,16 @@ export function Composer({
   useLayoutEffect(() => {
     menu.current?.children[index]?.scrollIntoView({block:'nearest'});
   }, [index, visible]);
+
+  // Restore the caret in the same commit, before the user can type again.
+  const pendingCaret = useRef<{ threadId: string | null; pos: number } | null>(null);
+  useLayoutEffect(() => {
+    const pending = pendingCaret.current;
+    pendingCaret.current = null;
+    if (pending && pending.threadId === threadId) {
+      textarea.current?.setSelectionRange(pending.pos, pending.pos);
+    }
+  });
 
   function selectOption(option: Choice) {
     if (!token) return;
@@ -160,7 +181,7 @@ export function Composer({
     highlight(0);
     dismiss(option.key !== 'skills');
     textarea.current?.focus();
-    requestAnimationFrame(() => textarea.current?.setSelectionRange(pos,pos));
+    pendingCaret.current = {threadId, pos};
   }
 
   const lastEnqueue = useRef<{draft: string; id: string} | undefined>(undefined);
@@ -181,7 +202,7 @@ export function Composer({
       onModeChange(draft.mode);
       dismiss(true);
       requestAnimationFrame(() => {
-        if (field?.dataset.thread !== threadId) return;
+        if (field?.dataset.thread !== threadId || field.value !== draft.text) return;
         field.focus();
         field.setSelectionRange(draft.text.length, draft.text.length);
       });
@@ -247,8 +268,21 @@ export function Composer({
     }
   };
 
+  function acceptPrediction() {
+    if (!suggestion || composingRef.current) return;
+    setText(suggestion);
+    setCaret(suggestion.length);
+    dismiss(true);
+    discard();
+    textarea.current?.focus();
+  }
+
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (composingRef.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    if (suggestion && e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault(); acceptPrediction(); return;
+    }
+    if (suggestion && e.key === 'Escape') { e.preventDefault(); discard(); return; }
     if (visible && e.key === 'Escape') { e.preventDefault(); dismiss(true); return; }
     if (options.length && !e.shiftKey) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -258,7 +292,7 @@ export function Composer({
         e.preventDefault(); selectOption(options[index]); return;
       }
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && (prefs.enter || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       void handleSubmit();
     }
@@ -367,6 +401,13 @@ export function Composer({
               <Paperclip className={`h-4 w-4 ${uploading ? 'animate-pulse text-sky-400' : ''}`} />
             </button>
 
+            <div className="relative flex min-w-0 flex-1">
+            {suggestion && <button type="button" tabIndex={-1} data-testid="prediction"
+              title={locale === 'en' ? 'Tap or press Tab to use suggestion' : locale === 'zh-TW' ? '點按或按 Tab 採用建議' : '点击或按 Tab 采用建议'}
+              onMouseDown={e=>e.preventDefault()} onClick={acceptPrediction}
+              className="absolute inset-y-0 left-0 max-w-[85%] truncate text-left text-sm text-slate-400">
+              {suggestion}
+            </button>}
             <textarea
               ref={textarea}
               data-thread={threadId || undefined}
@@ -391,11 +432,12 @@ export function Composer({
                 composingRef.current = false;
               }}
               placeholder={
-                blockedReason || (queuing ? t('input.follow') : t('input.message'))
+                suggestion ? '' : blockedReason || (queuing ? t('input.follow') : t('input.message'))
               }
               className="overflow-y-auto min-w-0 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
 
+            </div>
             {isTurnActive && (
               <button
                 type="button"

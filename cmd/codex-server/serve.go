@@ -88,6 +88,7 @@ func serve(args []string, listener net.Listener, shared bool, ready func()) erro
 	hub.Start()
 
 	srv = server.New(server.Config{
+		Version:             Version,
 		DataDir:             *dataDir,
 		Auth:                authMgr,
 		Hub:                 hub,

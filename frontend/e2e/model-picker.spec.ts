@@ -20,6 +20,8 @@ async function openApp(page: Page, long = false, multi = false) {
     secondary:{windowDurationMins:300,usedPercent:18,resetsAt}}
   const turns: unknown[] = []
   let reads = 0
+  const config:Record<string,string>={model:'one',model_reasoning_effort:'high'}
+  const edits:unknown[]=[]
   let socket: WebSocketRoute
   await page.addInitScript(() => localStorage.setItem('codex-server.last-thread','test'))
   await page.route(/^https?:\/\/[^/]+\/api\//, route => route.fulfill({json:{authEnabled:false, configured:false,projects:[],assignments:{}}}))
@@ -31,6 +33,10 @@ async function openApp(page: Page, long = false, multi = false) {
       const {id,method,params} = JSON.parse(raw.toString())
       let result: unknown = {data:[]}
       switch (method) {
+        case 'account/read': result={account:{email:'demo@example.org',planType:'plus'}}; break
+        case 'config/read': result={config,origins:{}}; break
+        case 'config/value/write': config[params.keyPath]=params.value; edits.push(params); break
+        case 'config/batchWrite': edits.push(params); for(const edit of params.edits) config[edit.keyPath]=edit.value; break
         case 'model/list': result={data:models}; break
         case 'thread/list': result={data:params.archived ? [] : multi ? [thread,other] : [thread]}; break
         case 'thread/resume':
@@ -48,7 +54,7 @@ async function openApp(page: Page, long = false, multi = false) {
   const trigger = page.getByTestId('model-picker-trigger')
   const sheet = page.getByTestId('model-picker-sheet')
   await expect(trigger).toBeVisible()
-  return {trigger,sheet,turns,delta:()=>socket.send(JSON.stringify({kind:"notification",method:"item/agentMessage/delta",params:{threadId:"test",turnId:"a",itemId:"b",delta:" resumed"}})),reads:()=>reads, update:(weeklyOnly=false)=>socket.send(JSON.stringify({
+  return {trigger,sheet,turns,edits,delta:()=>socket.send(JSON.stringify({kind:"notification",method:"item/agentMessage/delta",params:{threadId:"test",turnId:"a",itemId:"b",delta:" resumed"}})),reads:()=>reads, update:(weeklyOnly=false)=>socket.send(JSON.stringify({
     kind:'notification', method:'account/rateLimits/updated',
     params:{rateLimits:{...rateLimits,secondary:weeklyOnly?null:{...rateLimits.secondary,usedPercent:59}}}
   }))}
@@ -59,19 +65,23 @@ test('dismiss returns to dot, selecting a thread leaves dot', async ({page}) => 
   const menu=page.getByRole('button',{name:'打开会话列表'})
   await menu.click()
   const side=page.locator('aside').first()
+  const header=side.locator(':scope > div').first()
+  await expect(header.getByRole('button')).toHaveCount(2)
+  await expect(header.getByTitle('刷新会话')).toBeEnabled()
+  await expect(header.getByRole('button',{name:'设置'})).toBeEnabled()
   await side.locator('button:has(.lucide-chevron-right)').first().click()
   const room=page.locator('.dot-room')
   await room.getByTestId('dot-close').click()
   await page.mouse.click(380,350)
   await expect(room).toBeVisible()
   await room.getByTestId('dot-close').click()
-  await side.getByRole('button',{name:'关闭会话列表'}).click()
+  await page.getByRole('button',{name:'关闭会话列表'}).click({position:{x:380,y:350}})
   await expect(room).toBeVisible()
   await room.getByTestId('dot-close').click()
   await side.locator('[data-thread-id]').first().click()
   await expect(room).toBeHidden()
   await menu.click()
-  await side.getByRole('button',{name:'关闭会话列表'}).click()
+  await page.getByRole('button',{name:'关闭会话列表'}).click({position:{x:380,y:350}})
   await expect(room).toBeHidden()
 })
 
@@ -215,3 +225,66 @@ for (const action of ['reload','switch']) {
     await expect.poll(()=>turns[0]).toMatchObject({threadId:'test',model:'two',effort:'low',serviceTier:'default'})
   })
 }
+
+test('settings navigation, device preferences and verified shared defaults',async({page})=>{
+  const {edits,trigger}=await openApp(page)
+  await page.getByRole('button',{name:'打开会话列表'}).click()
+  await page.getByRole('button',{name:'设置',exact:true}).click()
+  const sheet=page.getByRole('dialog',{name:'设置'})
+  await expect(sheet).toContainText('demo@example.org')
+  const button=(name:string)=>sheet.getByRole('button',{name,exact:true})
+  for(const name of ['常规','外观','用量','语言']) {
+    await sheet.getByRole('button',{name:new RegExp('^'+name)}).click()
+    await expect(sheet.locator('.pref-body h3').filter({hasText:'偏好设置'})).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(sheet.getByText('偏好设置')).toBeVisible()
+  }
+  await button('外观').click()
+  await sheet.getByRole('button',{name:'浅色',exact:true}).click()
+  await expect(page.locator('html')).toHaveClass(/light/)
+  await page.keyboard.press('Escape')
+  await button('常规').click()
+  await sheet.getByRole('switch',{name:/Enter/}).click()
+  await page.goBack()
+  await button('模型').click()
+  await sheet.getByRole('button',{name:/默认模型/}).click()
+  await sheet.locator('.pref-popup:popover-open').getByText('Fast model').click()
+  await sheet.getByRole('switch').click()
+  page.once('dialog',d=>d.accept())
+  await button('保存默认设置').click()
+  await expect(sheet.getByRole('status')).toHaveText('已保存')
+  expect(edits).toHaveLength(1)
+  expect(JSON.stringify(edits)).toContain('priority')
+  await button('关闭菜单').click()
+  await expect(sheet).toBeHidden()
+  await expect(trigger).toContainText('Model with')
+  await page.reload()
+  await expect(page.locator('html')).toHaveClass(/light/)
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('codex-server.preferences.v1')!).enter)).toBe(false)
+})
+
+test('general menus filter effort locally and confirm shared web search',async({page})=>{
+  const {edits,trigger}=await openApp(page)
+  await page.getByRole('button',{name:'打开会话列表'}).click()
+  await page.getByRole('button',{name:'设置',exact:true}).click()
+  const sheet=page.locator('.pref-sheet')
+  await sheet.getByRole('button',{name:'常规'}).click()
+  await sheet.getByRole('button',{name:/起始页面/}).click()
+  await sheet.locator('.pref-popup:popover-open').getByText('会话列表').click()
+  await sheet.getByRole('button',{name:/可用推理强度/}).click()
+  const menu=sheet.locator('.pref-popup:popover-open')
+  await menu.getByRole('button',{name:'低',exact:true}).click()
+  await expect(menu.getByRole('button',{name:'高',exact:true})).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  expect(edits).toHaveLength(0)
+  await sheet.getByRole('button',{name:/网络搜索/}).click()
+  page.once('dialog',d=>d.accept())
+  await menu.getByText('实时搜索').click()
+  await expect(sheet.getByRole('button',{name:/网络搜索/})).toContainText('实时搜索')
+  expect(edits).toMatchObject([{keyPath:'web_search',value:'live'}])
+  await sheet.getByRole('button',{name:'关闭菜单'}).click()
+  await page.mouse.click(380,350)
+  await trigger.click()
+  await expect(page.locator('.mp-row[aria-expanded=true] + div input[type=range]')).toHaveAttribute('max','1')
+})

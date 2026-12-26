@@ -77,7 +77,7 @@ export class CodexWSClient {
             window.clearTimeout(entry.timer);
             this.pending.delete(env.id);
             if (env.error) {
-              entry.reject(new Error(env.error.message || tr('core.rpcError')));
+              entry.reject(Object.assign(new Error(env.error.message || tr('core.rpcError')), {code:env.error.code}));
             } else {
               entry.resolve(env.result);
             }

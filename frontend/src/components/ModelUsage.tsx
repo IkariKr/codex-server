@@ -1,51 +1,54 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import type {CodexWSClient} from '../api/client'
 import type {ModelInfo} from '../types'
-import {getWindow,selectPool,type RateLimits} from '../modelUsage'
+import {getWindow,selectPool,type RateLimits,type Snapshot} from '../modelUsage'
 import {t} from '../i18n'
 import './model-usage.css'
 
 export function useModelUsage(client:CodexWSClient|null,connected:boolean){
-  const read=useRef<()=>void>(()=>{})
-  const refresh=useCallback(()=>read.current(),[])
+  const read=useRef<(force?:boolean)=>void>(()=>{})
+  const refresh=useCallback((force=false)=>read.current(force),[])
   const [data,setData]=useState<RateLimits>()
   useEffect(()=>{
     setData(undefined)
     if(!client||!connected)return
-    let generation=0, expires=0, pending=false
-    function reset(){
-      generation++
-      expires=0
-      pending=false
-      setData(undefined)
-      read.current()
+    let generation=0, expires=0
+    let duringRead: Record<string,Snapshot> | undefined
+    // Updates contain one pool, not the account-wide reset credits. Keep both
+    // when an update races the initial read or the post-redemption refresh.
+    function merge(data: RateLimits, pools: Record<string, Snapshot>){
+      const id=data.rateLimits?.limitId||'codex'
+      return {
+        ...data,
+        rateLimits: pools[id] ?? data.rateLimits,
+        rateLimitsByLimitId:{...data.rateLimitsByLimitId,...pools},
+      }
     }
-    read.current=()=>{
-      if(pending||Date.now()<expires)return
-      const key=generation
-      pending=true
+    read.current=(force=false)=>{
+      if(!force && (duringRead || Date.now()<expires))return
+      const key=++generation
+      duringRead=Object.create(null)
+      if(force)setData(undefined)
       client.rpc<RateLimits>('account/rateLimits/read',{},12000).then(next=>{
         if(key!==generation)return
         expires=Date.now()+60000
-        setData(next??{})
+        setData(merge(next??{},duringRead!))
       }).catch(()=>{
-        if(key===generation)setData({})
-      }).finally(()=>{if(key===generation)pending=false})
+        if(key===generation){
+          expires=0
+          setData(merge({},duringRead!))
+        }
+      }).finally(()=>{if(key===generation)duringRead=undefined})
     }
     const unsubscribe=client.onEnvelope(env=>{
       if(env.kind!=='notification')return
-      if(env.method==='account/updated'){reset();return}
+      if(env.method==='account/updated'){read.current(true);return}
       if(env.method!=='account/rateLimits/updated')return
       const update=(env.params as RateLimits|undefined)?.rateLimits
       if(!update)return
       const id=update.limitId||'codex'
-      generation++
-      pending=false
-      expires=Date.now()+60000
-      setData(prev=>({
-        rateLimits:id==='codex'||prev?.rateLimits?.limitId===id ? update : prev?.rateLimits,
-        rateLimitsByLimitId:{...prev?.rateLimitsByLimitId,[id]:update}
-      }))
+      if(duringRead)duringRead[id]=update
+      setData(prev=>merge(prev??{},{[id]:update}))
     })
     read.current()
     return ()=>{generation++;unsubscribe();read.current=()=>{}}
@@ -55,7 +58,7 @@ export function useModelUsage(client:CodexWSClient|null,connected:boolean){
 
 export type UsageState=ReturnType<typeof useModelUsage>
 
-function duration(minutes:number){
+export function duration(minutes:number){
   const days=Math.floor(minutes/1440)
   const hours=Math.floor(minutes%1440/60)
   const h=hours+t('picker.hour')

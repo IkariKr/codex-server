@@ -14,7 +14,7 @@ type Props = {
   usage: UsageState;
 };
 
-function label(value: string) {
+export function label(value: string) {
   const names: Record<string,string> = {
     none:t('input.noEffort'), minimal:t('input.minimal'), low:t('input.low'),
     medium:t('input.medium'), high:t('input.high'), xhigh:t('input.xhigh'),
@@ -23,7 +23,7 @@ function label(value: string) {
   return names[value] ?? value;
 }
 
-function Controls({model,selection,onChange}: Pick<Props,'selection'|'onChange'> & {model:ModelInfo}) {
+export function Controls({model,selection,onChange}: Pick<Props,'selection'|'onChange'> & {model:ModelInfo}) {
   const options = levels(model);
   const index = options.indexOf(selection.effort);
   const position = (i:number) => i * 100 / (options.length - 1) + '%';
