@@ -42,7 +42,32 @@ async function thumbnail(file:File){
  image.close()
  return canvas.toDataURL('image/webp',.9)
 }
-export function DotEntry({onOpenSidebar,onEnter}:{onOpenSidebar?:(resume:()=>void)=>void,onEnter?:()=>void}){
+type EntryProps={onOpenSidebar?:(resume:()=>void)=>void,onEnter?:()=>void}
+
+export function DotEntry(props:EntryProps){
+ const [available,setAvailable]=useState(false)
+ useEffect(()=>{
+   const controller=new AbortController()
+   let timer=0
+   async function check(delay:number){
+     try{
+       const response=await fetch('/api/dot/status',{cache:'no-store',signal:controller.signal})
+       if(response.status===401||response.status===403)return
+       if(response.ok){
+         const status=await response.json()
+         if(!status.configured)return
+         if(status.ready){setAvailable(true);return}
+       }
+     }catch{/* Retry transient connectivity failures. */}
+     if(!controller.signal.aborted)timer=window.setTimeout(()=>check(Math.min(30000,delay*2)),delay)
+   }
+   void check(1000)
+   return ()=>{controller.abort();clearTimeout(timer)}
+ },[])
+ return available?<ConnectedDot {...props}/>:null
+}
+
+function ConnectedDot({onOpenSidebar,onEnter}:EntryProps){
  const [profile,save]=useState<Profile>(()=>{
    try{return {...defaults,color:localStorage.getItem('dot.color')||defaults.color,...JSON.parse(localStorage.getItem('dot.profile')||'{}')}}catch{return defaults}
  })

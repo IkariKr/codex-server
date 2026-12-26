@@ -23,6 +23,7 @@ async function openApp(page: Page, long = false, multi = false) {
   let socket: WebSocketRoute
   await page.addInitScript(() => localStorage.setItem('codex-server.last-thread','test'))
   await page.route(/^https?:\/\/[^/]+\/api\//, route => route.fulfill({json:{authEnabled:false, configured:false,projects:[],assignments:{}}}))
+  await page.route('**/api/dot/status',route=>route.fulfill({json:{configured:true,ready:true}}))
   await page.routeWebSocket('**/ws/dot', ws => ws.close())
   await page.routeWebSocket('**/api/ws', ws => {
     socket = ws

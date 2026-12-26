@@ -22,7 +22,7 @@ async function openChat(page: Page, count = 1, delayed = false, stayClosed=false
     sessions++
     return route.fulfill({json:{ticket:'test-ticket'}})
   })
-  await page.route('**/api/dot/status', route => route.fulfill({json:{configured:true,busy:false}}))
+  await page.route('**/api/dot/status', route => route.fulfill({json:{configured:true,ready:true,busy:false}}))
   await page.routeWebSocket('**/ws/dot', ws => {
     sockets.push(ws)
     ws.onMessage(raw => {
@@ -407,4 +407,15 @@ test('short upward scroll survives foreground dot sync',async({page})=>{
   update(false,[...messages,{Role:'dot',Text:'resumed',Time:'10:01'}])
   await expect(list).toContainText('resumed')
   expect(await list.evaluate(el=>el.scrollTop)).toBe(before)
+})
+test('dot stays hidden until the personal room is ready',async({page})=>{
+  let ready=false, sessions=0
+  await page.route('**/src/App.tsx*',r=>r.fulfill({contentType:'application/javascript',body:"export {DotEntry as default} from '/src/components/DotEntry.tsx'"}))
+  await page.route('**/api/dot/session',r=>{sessions++;return r.fulfill({status:409})})
+  await page.route('**/api/dot/status',r=>r.fulfill({json:{configured:true,ready}}))
+  await Promise.all([page.waitForResponse('**/api/dot/status'),page.goto('/')])
+  await expect(page.locator('button')).toHaveCount(0)
+  expect(sessions).toBe(0)
+  ready=true
+  await expect(page.locator('button').first()).toBeVisible()
 })
