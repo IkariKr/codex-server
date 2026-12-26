@@ -11,7 +11,7 @@
 
 **About**
 
-Self-hosted mobile web UI for Codex. Share live sessions with Codex Desktop on Windows, review diffs, and respond to approvals from your phone.
+Self-hosted web UI for Codex. Start tasks, review diffs, and handle approvals from a browser on your phone or computer.
 
 **Topics**
 
@@ -21,13 +21,13 @@ Self-hosted mobile web UI for Codex. Share live sessions with Codex Desktop on W
 
 ## Linux.do / V2EX
 
-**我把 Codex Desktop 的会话接到了手机上，出门也能给正在跑的任务补一句**
+**我做了一个自托管的 Codex 网页，手机上也能直接开工**
 
-出门前让 Codex 改一段代码，走到半路才想起来要补一句「先跑测试，别提交」。
+比如，想给阅读器加个夜间模式，直接打开手机浏览器，选中项目，新建会话，把需求发给 Codex。
 
-我做了 Codex Server。它跑在装有 Codex 的电脑上，手机用浏览器打开就能回到原会话。比如让 Codex 给阅读器加上夜间模式之后，我可以在手机上看它改了哪些文件，再让它补测一下切换主题时阅读进度会不会丢。
+Codex Server 跑在自己的电脑上，手机和电脑都能从浏览器发起任务、查看改动、处理审批。任务跑到一半，还可以补一句「切换主题时也测一下阅读进度」。
 
-关键是桌面联动。在 Windows 上，Codex Desktop 和手机网页可以共用同一个 app-server。电脑正在执行的任务，手机可以直接跟进。可通过命令行手动联动，支持双击引导的安装包还可以记住联动选择。
+如果你也用 Windows 上的 Codex Desktop，可以让它和网页共用同一个 app-server。无论在哪边开始，另一边都能接着做。
 
 为了少在小屏幕上来回点，我把项目和置顶会话放进侧栏，把模型、推理强度、Fast 和剩余额度放进同一个面板。下面这段演示用的是虚构的阅读器项目，额度也是示例值。
 
@@ -43,11 +43,11 @@ Self-hosted mobile web UI for Codex. Share live sessions with Codex Desktop on W
 
 ## Reddit / Show HN
 
-**Show HN: Codex Server – Continue a desktop Codex session from your phone**
+**Show HN: Codex Server – A self-hosted web UI for Codex on phones and computers**
 
-What happens when you leave your desk and Codex pauses for approval? I built Codex Server so you can review the request from your phone.
+I wanted to start coding tasks from my phone as soon as an idea came to mind, then review the changes on a bigger screen.
 
-It runs on the computer where you use Codex and talks to the Codex app-server over WebSocket. From a phone browser, you can reopen a thread, inspect a diff, approve a command, or add a follow-up while the task is running.
+Codex Server runs on your own machine. Open a project in your browser, start a new chat or resume an existing one, and review diffs and approval requests as Codex works.
 
 On Windows, Codex Desktop and the mobile UI can share one running app-server. Use the command line or guided startup if available.
 
@@ -61,25 +61,25 @@ How do you decide whether a diff is safe to approve on a small screen? I'd love 
 
 ## X
 
-Start a task in Codex Desktop on Windows. Check the diff and steer the same running task from your phone.
+Open a project on your phone, start a Codex task, and review the diff from any connected browser.
 
-I built Codex Server, a self-hosted mobile web UI for Codex. Short demo with sample data below.
+I built Codex Server, a self-hosted web UI for Codex. Short demo with sample data below.
 
 https://github.com/IkariKr/codex-server/releases
 
 ## 即刻 / 微博
 
-出门才想起来忘了跟 Codex 说「先跑测试，别提交」？
+在外面想到一个小功能，能直接在手机上让 Codex 开工吗？
 
-我做了个开源工具 Codex Server。在 Windows 上联动 Codex Desktop 后，用手机浏览器打开原会话，就能补一句、看改动、处理审批。电脑保持在线，手机通过私有网络或带认证的 HTTPS 入口访问。
+我做了 Codex Server，一个自托管的 Codex 网页。手机或电脑浏览器都能新建任务、查看改动、处理审批。Windows 上还能和 Codex Desktop 共享会话。
 
 服务端支持 Windows、macOS 和 Linux。附 10 秒操作演示，项目和额度均为示例。https://github.com/IkariKr/codex-server/releases
 
 ## Windows x64 发布摘要（适用于含双击引导和 dot 助手的安装包）
 
-**在电脑上开始，在手机上继续。** 双击启动时，选择推荐的桌面联动模式即可共享 Codex 后端。已连接会直接复用。若桌面端正在独立运行，程序会提示你等任务完成后再退出重连。可用 `codex-server desktop --status` 检查连接。Windows x64 包内置 dot 助手。默认只允许本机访问，手机接入仍需配置网络。
+**用手机或电脑浏览器发起和跟进 Codex 任务。** 双击启动时，选择桌面联动模式即可共享 Codex 后端。已连接会直接复用。若桌面端正在独立运行，程序会提示你等任务完成后再退出重连。可用 `codex-server desktop --status` 检查连接。Windows x64 包内置 dot 助手。默认只允许本机访问，手机接入仍需配置网络。
 
-**Start on desktop, continue on your phone.** Windows setup recommends sharing the backend with Codex Desktop. It reuses an existing connection and leaves separate Desktop sessions running until you can safely restart them. Check the link with `codex-server desktop --status`. The Windows x64 archive includes the dot helper. Phone access requires network setup.
+**Start and follow Codex tasks in your browser.** Windows setup recommends sharing the backend with Codex Desktop. It reuses an existing connection and leaves separate Desktop sessions running until you can safely restart them. Check the link with `codex-server desktop --status`. The Windows x64 archive includes the dot helper. Phone access requires network setup.
 
 ## 发布配图
 

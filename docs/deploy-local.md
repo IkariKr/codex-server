@@ -38,3 +38,34 @@
     ./scripts/deploy-local.ps1 Rollback -Package "$env:LOCALAPPDATA/Programs/codex-server/deployments/backup-YYYYMMDD-HHMMSS-fff"
 
 如果进程已停止且安装目录文件完整，可执行 ./scripts/deploy-local.ps1 Start。断电或脚本被强制终止时，先核对备份清单与文件哈希，确认没有其他进程占用再恢复成对文件。外部看门狗及原开机脚本不在此流程的修改范围内。
+
+<a id="windows-runtime"></a>
+
+## Codex Desktop 更新后如何检查后端
+
+保留 Codex Desktop 的自动更新。更新后，正在运行的后端可能仍是旧版本。先用 `codex-server doctor --json` 对比监听进程和本机注册的 Desktop 安装包。检查本机进程时，请使用 `ws://127.0.0.1:3845` 这样的回环 IP 地址直连。报告包含本地路径，对外分享前请脱敏。
+
+### 判断是否需要重启
+
+`runtime.state` 会返回 `healthy`、`outdated`、`broken`、`unreachable` 或 `unknown`。版本号按数字分段比较。即使后端能响应就绪探测，旧安装目录里的文件也可能已被清理。启动内置程序前会检查配套的宿主文件。对于已运行的进程，只有命令行明确启用 `features.code_mode_host=true` 时才会检查这个依赖。
+
+运行 `codex-server doctor --json --check-idle` 可查看本机已加载会话的状态。`idle: true` 只表示采样时空闲，`null` 表示未检查或无法判断。找不到程序、后端不可达、运行环境损坏或空闲检测失败时，命令返回退出码 1，诊断信息仍可从标准输出读取。
+
+### 切换后端版本
+
+运行 `codex-server serve --rotate-desktop-runtime` 可让服务在空闲时切换到新版。此选项默认关闭，只管理服务自己启动的 Windows Desktop 内置子进程。服务约每分钟检查一次，确认新版两个程序文件可用且连续三次采样空闲后，在停止旧进程前再检查一次。每个管理进程对同一目标版本只尝试一次。
+
+切换时客户端可能短暂断线，最后一次采样后仍可能有新任务进入。需要保持连接时，请在维护窗口手动重启。
+
+使用 `--spawn-app-server=false`、复用现有后端或单独运行桌面启动器时，由启动后端的一方负责重启。先核对进程归属、新版文件和多次空闲采样，无法确认任务状态时请人工检查。不要仅凭端口号结束进程。远程服务和自定义 CLI 不会自动切换。
+
+<a id="windows-runtime-en"></a>
+
+## Windows runtime updates
+
+Leave official automatic updates enabled. Run `codex-server doctor --json` to compare a direct local Windows listener with the registered Desktop package. Use a numeric loopback address such as `ws://127.0.0.1:3845`. Desktop launches require a nonempty companion host file. For existing processes the host check applies when the command line explicitly enables `features.code_mode_host=true`. CLI overrides and remote servers are never rotated.
+
+- `runtime.state` is `healthy`, `outdated`, `broken`, `unreachable` or `unknown`. A successful readiness probe alone cannot confirm file health. Version comparisons use numeric components.
+- Optional `--check-idle` reads loaded thread status from the local server. Only `idle: true` indicates an idle sample. Null means unchecked or unknown. Parse stdout even on exit 1 (binary unavailable, unreachable, broken or requested idle check failed). Reports contain local paths.
+- Opt in with `codex-server serve --rotate-desktop-runtime`. For its own bundled Windows child, the supervisor checks about once a minute, requires a newer package with both files and three idle samples, then checks again before stopping the child. One rotation attempt per target version per supervisor lifetime. Clients may briefly disconnect. Samples cannot lock out a new turn. Leave rotation off if uninterrupted operation is essential.
+- With `--spawn-app-server=false`, an already running server or a separate desktop launcher, the external owner handles restarts. Verify process identity, replacement readiness and repeated idle samples before switching. Never terminate by port alone. Unknown activity requires manual review.

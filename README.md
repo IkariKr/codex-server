@@ -2,7 +2,7 @@
 
 # Codex Server
 
-**Start in Codex Desktop and continue on your phone.** Follow progress, review diffs, and steer a running task from a self-hosted web app.
+A self-hosted web UI for Codex. Start tasks, review diffs, and handle approvals from your phone or computer.
 
 [![release](https://img.shields.io/badge/GitHub-Releases-4f7cff?style=flat-square)](https://github.com/IkariKr/codex-server/releases)
 [![ci](https://img.shields.io/github/actions/workflow/status/IkariKr/codex-server/ci.yml?branch=main&style=flat-square)](https://github.com/IkariKr/codex-server/actions/workflows/ci.yml)
@@ -16,71 +16,100 @@
 
 </div>
 
-## One live session across desktop and phone
+## Phone and desktop, one live Codex
 
-Ask Codex to add dark mode to a reader on your computer. On your phone, review the changed files and add a follow-up while the task runs. “Check that switching themes keeps my reading position.”
+Codex Server ships as a single Go binary that speaks directly to the native `codex app-server` protocol rather than wrapping `codex exec`. The web UI works on its own, and on Windows it can share an `app-server` with Codex Desktop so you can pick up the same session in either client.
 
-**On Windows, we recommend sharing the backend with Codex Desktop.** Both clients use the same `app-server`. Use guided startup if available, or link from the command line. Your phone needs network access to the host.
+From a phone or desktop browser, you can start tasks, stream output and diffs, inspect commands before approving them, send follow-ups mid-run, or stop a task.
 
 Sessions and model controls | Chat with dot | Activity updates
 :---: | :---: | :---:
 <img src="docs/media/tour-en.gif" width="260" alt="Sessions and model controls"> | <img src="docs/media/en-dot.png" width="260" alt="Chat with dot"> | <img src="docs/media/en-activity.png" width="260" alt="Activity updates">
 
-Find a thread by project, check usage, and adjust reasoning effort for the next turn. The Windows dot preview also supports activity updates, attachments, and cloud browser handoff.
+Browse conversations by project or fork a thread to try another approach. Before sending a message, you can check usage, switch models, adjust reasoning effort, or use Plan mode to discuss a change.
 
-[Projects](docs/media/en-projects.png) · [Coding session](docs/media/en-chat.png) · [Models and usage](docs/media/en-models.png)
+[Projects](docs/media/en-projects.png) · [Coding session](docs/media/en-chat.png) · [Models and usage](docs/media/en-models.png) (sample data)
 
-_Screens use sample projects, messages, and usage figures. Available models and features depend on your account._
+The Windows [dot preview](docs/dot-preview.md) supports attachments, an activity feed, and cloud browser handoff. You can also add the web app to your phone’s home screen.
 
 ---
 
 ## Quick Start
 
-### Download and start from a terminal
+1. Make sure Codex Desktop or Codex CLI is installed and signed in on the host, then download the archive for your platform from [GitHub Releases](https://github.com/IkariKr/codex-server/releases) and extract it to a new folder.
+2. On Windows, double-click `codex-server.exe` and follow the prompts to set a password and choose a startup mode. On macOS or Linux, use the terminal instructions below.
+3. Sign in at [127.0.0.1:8790](http://127.0.0.1:8790/) on the host computer. For mobile access, see “Connect your phone” below.
 
-Install and sign in to Codex CLI or Codex Desktop. Choose a version on [GitHub Releases](https://github.com/IkariKr/codex-server/releases) and extract the archive for your platform. Most Windows PCs use `windows_amd64.zip`. Apple silicon Macs use `darwin_arm64.tar.gz`. Prebuilt packages require no Go, Node.js, or Rust toolchain.
+> Anyone signed in can operate Codex on the host. Keep the web server and backend port `3845` off the public internet. See the [security guide](SECURITY.md).
 
-Open a terminal in the extracted folder. Set a separate web password on first use. Skip the first command if you already have a password. Resetting it signs out existing sessions.
+<details>
+<summary>Start from a terminal (Windows, macOS, Linux)</summary>
+
+Open a terminal in the extracted folder. If you already have a web password, run only the second command. Resetting the password signs out all devices.
 
 ```sh
 ./codex-server passwd
 ./codex-server serve --listen 127.0.0.1:8790
 ```
 
-Keep the terminal open and [sign in on your computer](http://127.0.0.1:8790/). In Windows PowerShell, you can use `.\codex-server.exe` in place of `./codex-server`.
+Leave the terminal open and press Ctrl+C to stop the server. In Windows PowerShell, use `.\codex-server.exe` instead of `./codex-server`.
 
-### Connect your phone
+</details>
 
-On a phone, `127.0.0.1` points to the phone itself. Keep your computer online and choose one option.
+<details>
+<summary>Connect your phone</summary>
 
-- **HTTPS reverse proxy.** Keep the loopback listener above. Forward requests and WebSocket connections through an authenticated HTTPS proxy to `127.0.0.1:8790`. Open the proxy’s HTTPS address on your phone.
-- **Encrypted private network.** Connect both devices to the same VPN. Stop the server above and run `./codex-server serve --listen <computer-VPN-IP>:8790`, replacing the entire placeholder. Open `http://<computer-VPN-IP>:8790/` on your phone and sign in with your web password.
+On your phone, `127.0.0.1` refers to the phone itself. Keep the host online and use one of these routes to reach it.
 
-Anyone with access can operate Codex on your computer. Keep the server and backend port `3845` off the public internet. See the [security guide](SECURITY.md).
+- With an HTTPS reverse proxy, keep the default listener and forward HTTP and WebSocket requests to `127.0.0.1:8790`. Require authentication at the proxy and open its HTTPS URL on your phone.
+- With a VPN, connect both devices to the same private network. For example, if the host’s VPN address is `100.64.0.2`, stop the server, restart it with `./codex-server serve --listen 100.64.0.2:8790`, then open `http://100.64.0.2:8790/` on your phone.
 
-### Share sessions with Codex Desktop on Windows (recommended)
+</details>
 
-Keep the web server running. If Codex Desktop is running separately, wait for tasks to finish and quit Desktop fully. Open a second PowerShell window in the extracted folder and run this command.
+<details>
+<summary>Link Codex Desktop manually and check status on Windows</summary>
+
+Leave the web server running and open another PowerShell window in the extracted folder. If Desktop is running separately, let its tasks finish and quit Desktop before running this command.
 
 ~~~powershell
 .\codex-server.exe desktop
 ~~~
 
-If supported, check the connection with `.\codex-server.exe desktop --status`. `linked` means Desktop is connected to the selected local backend, `separate` means it is running without that connection, and `closed` means no Desktop process was detected. The default endpoint is `ws://127.0.0.1:3845`. Guided sharing keeps the shared backend alive when the web UI exits. Web-only mode can still reuse a backend already listening there.
+Run `.\codex-server.exe desktop --status` to check the connection. The result tells you whether Desktop is linked (`linked`), running separately (`separate`), or closed (`closed`).
 
-### Windows x64 guided startup
+</details>
 
-> Check the release notes for guided startup support. When enabled, dot attempts to connect to your personal dot room and may mark messages as read. To opt out before launch, create an empty `dot-folder.txt` in the server data directory (default `~/.codex-server`).
+<details>
+<summary>Windows startup options and dot settings</summary>
 
-1. Install and sign in to Codex Desktop. Extract the entire Windows x64 archive to its own folder. No build tools are required.
-2. Double-click `codex-server.exe`. Set a separate web password (8+ characters) on first launch. Existing passwords are preserved.
-3. **Desktop sharing (recommended)**. Press Enter to select sharing. At the next prompt, press Enter to remember your choice. Choose `2` to run the web UI without launching Desktop. To choose again next time, answer `n` at the second prompt. Stop the web UI and run `.\codex-server.exe setup` to change modes.
-4. Windows x64 automatically uses a local project already trusted by Codex. The dot entry appears once the personal room is ready. If no trusted project exists, open and trust one in Codex, then restart the server.
-5. The browser opens at http://127.0.0.1:8790/ . Keep the console open. Press Ctrl+C to stop before upgrading to a fresh folder. Keep your data directory.
+At the first prompt, press Enter to link Codex Desktop or type `2` to start the web UI alone. At the second prompt, press Enter to save your choice or type `n` to choose again next time.
 
-Startup binds to localhost only. For phone access, configure an authenticated HTTPS reverse proxy or trusted private network. Never expose an unauthenticated server publicly. See the release notes for availability of the [dot helper (Chinese)](docs/dot-preview.md).
+To change a saved choice, stop the server and run `.\codex-server.exe setup`.
 
-### Build from source
+On Windows x64, the launcher selects a project you already trust in Codex to connect to dot. This can mark messages as read. See [dot settings](docs/dot-preview.md) to disable automatic connections.
+
+</details>
+
+<details>
+<summary>Windows feature comparison (CLI and Desktop)</summary>
+
+Codex Desktop for Windows includes `codex.exe`, so a separate CLI installation is unnecessary. By default, Codex Server looks for this executable before checking `PATH`.
+
+| Feature | CLI only | Desktop only |
+| --- | :---: | :---: |
+| Chat and session history | ✅ | ✅ |
+| Model selection, reasoning effort and usage | ✅ | ✅ |
+| File uploads and code approvals | ✅ | ✅ |
+| Live session sharing with Codex Desktop | ❌ | ✅ |
+| dot chat | Conditional | ✅ |
+| dot activity, automations and cloud browser | Conditional | ✅ |
+
+With CLI alone, dot requires a native `codex.exe` that supports `tui_dots`. In either setup, dot requires an eligible signed-in account and a trusted local project. Automatic setup, activity, automations and cloud browser access also require `codex-dot-tasks.exe` alongside `codex-server.exe`.
+
+</details>
+
+<details>
+<summary>Build from source</summary>
 
 Run these commands from the repository root with Go 1.26+ and Node.js 20+.
 
@@ -89,27 +118,7 @@ cd frontend && npm ci && npm run build && cd ..
 go build -trimpath ./cmd/codex-server
 ```
 
----
-
-## Why Codex Server?
-
-Unlike CLI wrappers built on `codex exec`, `codex-server` speaks the native `codex app-server` WebSocket JSON-RPC protocol:
-
-- **Thread history**: Browse threads managed by `codex app-server`, including `.jsonl.zst` compressed and archived sessions.
-- **Interactive Execution**: Live streaming Markdown/tool/diff cards, **command/file-change/question approval modals**, `turn/steer` follow-ups while running, `turn/interrupt`, `thread/fork`, model & reasoning effort switching, and Plan mode.
-- **Desktop Companion Sync**: Launch Codex Desktop via `codex-server desktop` (setting `CODEX_APP_SERVER_WS_URL`) so **Codex Desktop**, **official mobile Remote Control**, CLI (`codex --remote`), and **`codex-server` Web UI** share the **exact same live `app-server` process**.
-- **Mobile-First PWA**: Installable Web App with `100dvh` safe-area layout, CJK IME composition Enter guard, and multipart attachment upload.
-
-```text
-Phone / Desktop Browser (PWA)
-          │  HTTP + WebSocket (/api/ws)
-          ▼
-    codex-server (Go single binary, built-in auth or --no-auth on loopback)
-          │  JSON-RPC over WebSocket (ws://127.0.0.1:3845)
-          ▼
-  codex app-server ◄──── Codex Desktop (CODEX_APP_SERVER_WS_URL)
-                     ◄──── codex --remote ws://127.0.0.1:3845
-```
+</details>
 
 ---
 
@@ -117,27 +126,22 @@ Phone / Desktop Browser (PWA)
 
 | Command | Purpose |
 | :--- | :--- |
-| `codex-server serve` | Start the HTTP/WebSocket server (`--listen`, `--upstream-ws`, `--spawn-app-server`, `--no-auth`, `--trusted-proxies`, `--data-dir`, `--max-upload-mb`) |
-| `codex-server desktop` | Share the backend with Codex Desktop on Windows |
-| `codex-server desktop --status` | Check the connection without launching Desktop (Windows, if supported) |
-| `codex-server setup` | Choose the startup mode again after stopping the web UI (Windows, if supported) |
-| `codex-server doctor` | Inspect Codex binary, Desktop launcher, `app-server /readyz`, and auth state |
-| `codex-server passwd` | Set or rotate the PBKDF2-HMAC-SHA256 login password |
-| `codex-server sessions revoke` | Revoke all active web sessions (`--data-dir`) |
-| `codex-server version` | Print version |
+| `codex-server serve` | Start the web server |
+| `codex-server desktop` | Link Codex Desktop on Windows |
+| `codex-server desktop --status` | Check the Desktop connection |
+| `codex-server setup` | Change the Windows startup mode |
+| `codex-server doctor` | Check Codex, backend connectivity, and authentication |
+| `codex-server passwd` | Set or reset the web password |
+| `codex-server sessions revoke` | Sign out all web sessions |
+| `codex-server version` | Show the installed version |
 
 ---
 
 ## Windows desktop updates
 
-Leave official automatic updates enabled. Run `codex-server doctor --json` to compare a direct local Windows listener with the registered Desktop package. Use a numeric loopback address such as `ws://127.0.0.1:3845`. Desktop launches require a nonempty companion host file. For existing processes the host check applies when the command line explicitly enables `features.code_mode_host=true`. CLI overrides and remote servers are never rotated.
+Codex Desktop continues to update automatically. If you lose the connection after an update, run `codex-server doctor` and follow the [Windows deployment guide](docs/deploy-local.md#windows-runtime-en).
 
-- `runtime.state` is `healthy`, `outdated`, `broken`, `unreachable` or `unknown`. A successful readiness probe alone cannot confirm file health. Version comparisons use numeric components.
-- Optional `--check-idle` reads loaded thread status from the local server. Only `idle: true` indicates an idle sample. Null means unchecked or unknown. Parse stdout even on exit 1 (binary unavailable, unreachable, broken or requested idle check failed). Reports contain local paths.
-- Opt in with `codex-server serve --rotate-desktop-runtime`. For its own bundled Windows child, the supervisor checks about once a minute, requires a newer package with both files and three idle samples, then checks again before stopping the child. One rotation attempt per target version per supervisor lifetime. Clients may briefly disconnect. Samples cannot lock out a new turn. Leave rotation off if uninterrupted operation is essential.
-- With `--spawn-app-server=false`, an already running server or a separate desktop launcher, the external owner handles restarts. Verify process identity, replacement readiness and repeated idle samples before switching. Never terminate by port alone. Unknown activity requires manual review.
-
-## Documentation & Legal
+## Documentation and license
 
 - [Windows deployment and rollback (Chinese)](docs/deploy-local.md)
 - [Architecture Overview](docs/ARCHITECTURE.md)
