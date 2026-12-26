@@ -392,3 +392,19 @@ test('offline browser only wakes after explicit open',async({page})=>{
   await expect(page.locator('.db-loading button')).toBeVisible()
   expect(calls).toEqual([false,true])
 })
+
+test('short upward scroll survives foreground dot sync',async({page})=>{
+  const {list,update,messages}=await openChat(page,80)
+  const cdp=await page.context().newCDPSession(page)
+  await cdp.send('Page.setWebLifecycleState',{state:'frozen'})
+  await cdp.send('Page.setWebLifecycleState',{state:'active'})
+  await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThan(200)
+  const before=await list.evaluate(el=>{
+    el.scrollTop-=36
+    el.dispatchEvent(new Event('scroll'))
+    return el.scrollTop
+  })
+  update(false,[...messages,{Role:'dot',Text:'resumed',Time:'10:01'}])
+  await expect(list).toContainText('resumed')
+  expect(await list.evaluate(el=>el.scrollTop)).toBe(before)
+})

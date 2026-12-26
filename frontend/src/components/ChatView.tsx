@@ -298,21 +298,28 @@ export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sen
   const [file, setFile] = useState<(FileTarget & { sourceThread?: string }) | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickBottomRef = useRef(true);
+  const lastTop = useRef(0);
 
   useEffect(() => {
+    lastTop.current = 0;
     stickBottomRef.current = true;
   }, [sendSequence]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    if (!el.clientHeight) return;
+    lastTop.current = el.scrollTop;
+    stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
   };
 
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !stickBottomRef.current) return;
-    el.scrollTop = el.scrollHeight;
+    // A touch scroll can reach the compositor before its scroll event.
+    if (!el.clientHeight || el.scrollTop < lastTop.current - 2) return;
+    if (el.scrollHeight - el.clientHeight - el.scrollTop > 2) el.scrollTop = el.scrollHeight;
+    lastTop.current = el.scrollTop;
   }, [turns, livePlan, sendSequence]);
 
   return (

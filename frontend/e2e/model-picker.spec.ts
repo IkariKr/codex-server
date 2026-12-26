@@ -5,7 +5,7 @@ function model(model: string, displayName: string, efforts: string[]) {
     supportedReasoningEfforts: efforts.map(reasoningEffort => ({ reasoningEffort })) }
 }
 
-async function openApp(page: Page) {
+async function openApp(page: Page, long = false) {
   const models = [
     { ...model('one', 'Model with a very long display name for mobile screens', ['low','medium','high']), isDefault: true },
     { ...model('two', 'Fast model', ['low','medium','high','xhigh']), additionalSpeedTiers:['fast'], serviceTiers:[{id:'priority',name:'Fast'}] },
@@ -13,7 +13,7 @@ async function openApp(page: Page) {
     model('four', 'Fixed model', ['high']),
     model('five', 'Plain model', []),
   ]
-  const thread = { id:'test', preview:'History', cwd:'/demo', status:{type:'idle'}, turns:[], updatedAt:1700000000 }
+  const thread = { id:'test', preview:'History', cwd:'/demo', status:{type:'idle'}, turns:long?[{id:'a',status:'inProgress',items:[{type:'agentMessage',id:'b',text:'Long history '.repeat(500)}]}]:[], updatedAt:1700000000 }
   const resetsAt = Math.floor(Date.now()/1000)+3600
   const rateLimits = {limitId:'codex', primary:{windowDurationMins:10080,usedPercent:35,resetsAt},
     secondary:{windowDurationMins:300,usedPercent:18,resetsAt}}
@@ -46,7 +46,7 @@ async function openApp(page: Page) {
   const trigger = page.getByTestId('model-picker-trigger')
   const sheet = page.getByTestId('model-picker-sheet')
   await expect(trigger).toBeVisible()
-  return {trigger,sheet,turns,reads:()=>reads, update:(weeklyOnly=false)=>socket.send(JSON.stringify({
+  return {trigger,sheet,turns,delta:()=>socket.send(JSON.stringify({kind:"notification",method:"item/agentMessage/delta",params:{threadId:"test",turnId:"a",itemId:"b",delta:" resumed"}})),reads:()=>reads, update:(weeklyOnly=false)=>socket.send(JSON.stringify({
     kind:'notification', method:'account/rateLimits/updated',
     params:{rateLimits:{...rateLimits,secondary:weeklyOnly?null:{...rateLimits.secondary,usedPercent:59}}}
   }))}
@@ -165,3 +165,20 @@ for(const [width,height] of [[320,568],[390,844],[844,390],[390,360]]) {
     await expect(trigger).toBeVisible()
   })
 }
+
+test('short upward scroll survives foreground stream updates', async ({page})=>{
+  const {delta}=await openApp(page,true)
+  const list=page.locator('.overflow-y-auto').filter({hasText:'Long history'}).last()
+  const cdp=await page.context().newCDPSession(page)
+  await cdp.send('Page.setWebLifecycleState',{state:'frozen'})
+  await cdp.send('Page.setWebLifecycleState',{state:'active'})
+  await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBeGreaterThan(200)
+  await list.evaluate(el=>{
+    el.scrollTop-=36
+    el.dispatchEvent(new Event('scroll'))
+  })
+  const before=await list.evaluate(el=>el.scrollTop)
+  delta()
+  await expect(list).toContainText('resumed')
+  expect(await list.evaluate(el=>el.scrollTop)).toBe(before)
+})

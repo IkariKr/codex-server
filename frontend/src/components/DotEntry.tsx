@@ -162,12 +162,19 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
   function resize(){
     el.style.height=(viewport?.height??window.innerHeight)+'px'
     el.style.top=(viewport?.offsetTop??0)+'px'
-    if(list.current&&pinned.current)list.current.scrollTop=list.current.scrollHeight
+    const feed=list.current
+    if(feed?.clientHeight&&pinned.current&&feed.scrollTop>=scroll.current-2&&feed.scrollHeight-feed.clientHeight-feed.scrollTop>2){
+      feed.scrollTop=feed.scrollHeight
+      scroll.current=feed.scrollTop
+    }
   }
+  const resume=()=>{if(!document.hidden)resize()}
+  document.addEventListener('visibilitychange',resume)
+  window.addEventListener('pageshow',resume)
   resize()
   viewport?.addEventListener('resize',resize)
   viewport?.addEventListener('scroll',resize)
-  return ()=>{viewport?.removeEventListener('resize',resize);viewport?.removeEventListener('scroll',resize)}
+  return ()=>{document.removeEventListener('visibilitychange',resume);window.removeEventListener('pageshow',resume);viewport?.removeEventListener('resize',resize);viewport?.removeEventListener('scroll',resize)}
  },[open])
  useLayoutEffect(()=>{
   if(!open||!field.current)return
@@ -176,10 +183,12 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  },[draft,open,view?.History])
  useLayoutEffect(()=>{
    const el=list.current
-   if(!open||!el)return
-   if(pinned.current)el.scrollTop=el.scrollHeight
-   else if(view?.History)el.scrollTop=scroll.current+Math.max(0,el.scrollHeight-height.current)
-   else el.scrollTop=scroll.current
+   if(!open||!el?.clientHeight)return
+   if(pinned.current){
+     if(el.scrollTop>=scroll.current-2&&el.scrollHeight-el.clientHeight-el.scrollTop>2)el.scrollTop=el.scrollHeight
+   }else if(view?.History&&el.scrollHeight>height.current){
+     el.scrollTop+=el.scrollHeight-height.current
+   }
    height.current=el.scrollHeight
    scroll.current=el.scrollTop
  },[view,d.pending,d.waiting,open,draft,sent,confirmed,refs,uploads.files])
@@ -240,8 +249,9 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  <div className="dot-scroll" data-testid="dot-list" ref={list} onScroll={e=>{
    if(!open)return
    const el=e.currentTarget
+   if(!el.clientHeight)return
    scroll.current=el.scrollTop
-   pinned.current=!view?.History&&el.scrollHeight-el.clientHeight-el.scrollTop<50
+   pinned.current=!view?.History&&el.scrollHeight-el.clientHeight-el.scrollTop<=2
    setAway(!pinned.current)
    if(!uploads.busy&&el.scrollTop<=3&&el.scrollHeight>el.clientHeight&&!pinned.current)d.history()
  }}>
