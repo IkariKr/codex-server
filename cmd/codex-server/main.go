@@ -8,7 +8,7 @@ import (
 )
 
 // Version is overridden at build time via -ldflags "-X main.Version=...".
-var Version = "0.1.4"
+var Version = "0.1.5"
 
 func defaultDataDir() string {
 	if env := os.Getenv("CODEX_SERVER_DATA_DIR"); env != "" {
