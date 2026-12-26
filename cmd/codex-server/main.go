@@ -22,8 +22,8 @@ func defaultDataDir() string {
 }
 
 func main() {
-	if len(os.Args) < 2 && runtime.GOOS == "windows" {
-		if err := quickStart(); err != nil {
+	if runtime.GOOS == "windows" && (len(os.Args) == 1 || (len(os.Args) == 2 && os.Args[1] == "setup")) {
+		if err := quickStart(len(os.Args) == 2); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			fmt.Println("Press Enter to exit / 按回车退出")
 			fmt.Scanln()
@@ -73,6 +73,7 @@ Usage:
   codex-server <command> [flags]
 
 Commands:
+  setup       Choose Windows startup mode again and start the web UI
   serve       Start the web UI server (and connect to or supervise codex app-server)
   desktop     Ensure shared app-server is running and launch Codex Desktop connected to it
   doctor      Diagnose codex binary, app-server readiness, and auth state

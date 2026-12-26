@@ -21,10 +21,10 @@ import (
 )
 
 func runServe(args []string) error {
-	return serve(args, nil, nil)
+	return serve(args, nil, false, nil)
 }
 
-func serve(args []string, listener net.Listener, ready func()) error {
+func serve(args []string, listener net.Listener, shared bool, ready func()) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	listenAddr := fs.String("listen", "127.0.0.1:8790", "HTTP listen address")
 	upstreamWS := fs.String("upstream-ws", "ws://127.0.0.1:3845", "Codex app-server WebSocket URL")
@@ -72,6 +72,7 @@ func serve(args []string, listener net.Listener, ready func()) error {
 	}
 
 	supervisor := appserver.NewSupervisor(*upstreamWS, *dataDir)
+	supervisor.Shared = shared
 	supervisor.RotateDesktop = *rotateDesktop
 	initCtx, initCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	if err := supervisor.EnsureRunning(initCtx, *spawnAppServer); err != nil {
@@ -118,7 +119,9 @@ func serve(args []string, listener net.Listener, ready func()) error {
 		_ = httpSrv.Shutdown(shutCtx)
 		srv.Close()
 		hub.Close()
-		supervisor.Stop()
+		if !shared {
+			supervisor.Stop()
+		}
 		close(shutDone)
 	}()
 
@@ -135,6 +138,8 @@ func serve(args []string, listener net.Listener, ready func()) error {
 	}
 	srv.Close()
 	hub.Close()
-	supervisor.Stop()
+	if !shared {
+		supervisor.Stop()
+	}
 	return err
 }

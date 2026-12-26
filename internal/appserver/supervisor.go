@@ -73,6 +73,8 @@ type Supervisor struct {
 	managedDesktop bool
 	// RotateDesktop opts into idle rotation of the managed Desktop child. Set before Watchdog.
 	RotateDesktop bool
+	// Shared keeps a Desktop backend independent of the launching console.
+	Shared bool
 }
 
 // NewSupervisor creates a supervisor targeting wsURL.
@@ -118,6 +120,9 @@ func (s *Supervisor) EnsureRunning(ctx context.Context, spawnIfMissing bool) err
 	}
 	args := buildAppServerArgs(bin, s.wsURL)
 	cmd := exec.Command(bin.Path, args...)
+	if s.Shared {
+		detachShared(cmd)
+	}
 	var openedLog *os.File
 	if s.dataDir != "" {
 		logDir := filepath.Join(s.dataDir, "logs")

@@ -57,3 +57,29 @@ func inspectListener(ctx context.Context, addr string, port int) RuntimeHealth {
 	}
 	return classifyRuntime(p.PID, p.Path, p.Installed, p.NeedsHost)
 }
+
+func desktopConnection(ctx context.Context, addr string, port int) (DesktopState, error) {
+	script := fmt.Sprintf(`$processes=@(Get-Process -Name ChatGPT -ErrorAction SilentlyContinue | Where-Object SessionId -eq (Get-Process -Id $PID).SessionId)
+ $apps=@($processes | Where-Object { $_.Path -like '*\OpenAI.Codex_*\app\ChatGPT.exe' })
+ if (!$apps.Count) {
+   if ($processes.Count) { exit 1 }
+   'closed'; exit 0
+ }
+ $ids=@($apps | Select-Object -ExpandProperty Id)
+ $links=Get-NetTCPConnection -State Established | Where-Object { $_.RemotePort -eq %d -and $_.RemoteAddress -eq '%s' -and $ids -contains $_.OwningProcess }
+ if ($links) { 'linked' } else { 'separate' }`, port, addr)
+	out, err := powershell(ctx, script)
+	if err != nil {
+		return "", err
+	}
+	state := DesktopState(strings.TrimSpace(string(out)))
+	switch state {
+	case DesktopClosed, DesktopLinked, DesktopSeparate:
+		return state, nil
+	}
+	return "", fmt.Errorf("unexpected Desktop probe response")
+}
+
+func detachShared(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+}
