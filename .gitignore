@@ -3,6 +3,8 @@
 /codex-server.exe
 /codex-server-*.exe
 /dist/
+# Windows helper artifact downloaded by the release workflow
+/extras/windows_amd64/
 /frontend/node_modules/
 /frontend/dist/
 /internal/web/dist/
