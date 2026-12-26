@@ -7,7 +7,7 @@ import 'yet-another-react-lightbox/styles.css';
 import type { UploadedAttachment } from '../types';
 
 export interface DraftAttachment {
-  file: File;
+  file?: File;
   preview?: string;
   uploaded?: UploadedAttachment;
   error?: string;
@@ -33,9 +33,9 @@ export function AttachmentStrip({ items, sending, retryDisabled, onRetry, onRemo
           <div key={preview ?? i} className={`relative shrink-0 overflow-hidden rounded-2xl bg-slate-800 ${preview ? 'h-[120px] w-24' : 'flex items-center gap-2 py-2 pl-3 pr-10 text-xs'}`}>
             {preview ? (
               <button type="button" className="block h-full w-full" onClick={() => setSelected(preview)}>
-                <img src={preview} alt={file.name} className="h-full w-full object-cover" />
+                <img src={preview} alt={uploaded?.filename ?? file?.name} className="h-full w-full object-cover" />
               </button>
-            ) : <span className="max-w-36 truncate">{file.name}</span>}
+            ) : <span className="max-w-36 truncate">{uploaded?.filename ?? file?.name}</span>}
             {!uploaded && (
               <div className={preview ? 'absolute bottom-1 left-1 rounded-full bg-black/75 p-1 text-xs text-white' : ''}>
                 {error ? (
@@ -45,7 +45,7 @@ export function AttachmentStrip({ items, sending, retryDisabled, onRetry, onRemo
                 ) : <LoaderCircle aria-label={t('files.upload')} className="h-4 w-4 animate-spin" />}
               </div>
             )}
-            <button type="button" aria-label={t('files.remove', { name: file.name })} disabled={sending}
+            <button type="button" aria-label={t('files.remove', { name: uploaded?.filename ?? file?.name })} disabled={sending}
               className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full bg-black/65 text-white"
               onClick={() => onRemove(items[i])}>
               <X size={18} />
@@ -56,7 +56,7 @@ export function AttachmentStrip({ items, sending, retryDisabled, onRetry, onRemo
       {index >= 0 && (
         <Lightbox
           open index={index} close={() => setSelected(undefined)}
-          slides={images.map(item => ({ src: item.preview!, alt: item.file.name }))}
+          slides={images.map(item => ({ src: item.preview!, alt: item.uploaded?.filename ?? item.file?.name }))}
           labels={{ Close: t('files.close'), Previous: t('files.previous'), Next: t('files.following'),
             'Zoom in': t('files.zoomIn'), 'Zoom out': t('files.zoomOut') }}
           plugins={[Zoom]}

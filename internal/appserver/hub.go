@@ -71,7 +71,8 @@ type rpcResult struct {
 
 // Subscriber receives real-time status, notifications, and approval requests from the Hub.
 type Subscriber struct {
-	C chan Envelope
+	internal bool
+	C        chan Envelope
 }
 
 // Hub maintains a single persistent JSON-RPC WebSocket session with codex app-server
@@ -85,16 +86,17 @@ type Hub struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu          sync.Mutex
-	conn        *websocket.Conn
-	connected   bool
-	epoch       uint64
-	lastError   string
-	nextID      atomic.Int64
-	inFlight    map[string]chan rpcResult
-	pending     map[string]*PendingRequest
-	subscribers map[*Subscriber]struct{}
-	writeMu     sync.Mutex
+	mu                sync.Mutex
+	conn              *websocket.Conn
+	connected         bool
+	epoch             uint64
+	accountGeneration uint64
+	lastError         string
+	nextID            atomic.Int64
+	inFlight          map[string]chan rpcResult
+	pending           map[string]*PendingRequest
+	subscribers       map[*Subscriber]struct{}
+	writeMu           sync.Mutex
 }
 
 // NewHub constructs an app-server Hub.
@@ -135,7 +137,17 @@ func (h *Hub) Close() {
 
 // Subscribe registers a browser event listener and returns its initial status and pending approvals.
 func (h *Hub) Subscribe() (*Subscriber, StatusSnapshot, []PendingRequest) {
-	sub := &Subscriber{C: make(chan Envelope, 256)}
+	return h.subscribe(false)
+}
+
+// SubscribeScheduler observes lifecycle changes even when no browser is open.
+func (h *Hub) SubscribeScheduler() *Subscriber {
+	sub, _, _ := h.subscribe(true)
+	return sub
+}
+
+func (h *Hub) subscribe(internal bool) (*Subscriber, StatusSnapshot, []PendingRequest) {
+	sub := &Subscriber{C: make(chan Envelope, 256), internal: internal}
 	h.mu.Lock()
 	h.subscribers[sub] = struct{}{}
 	status := h.statusLocked()
@@ -159,12 +171,18 @@ func (h *Hub) Status() StatusSnapshot {
 }
 
 func (h *Hub) statusLocked() StatusSnapshot {
+	clients := 0
+	for sub := range h.subscribers {
+		if !sub.internal {
+			clients++
+		}
+	}
 	return StatusSnapshot{
 		Connected:        h.connected,
 		Epoch:            h.epoch,
 		UpstreamURL:      h.upstreamURL,
 		LastError:        h.lastError,
-		ClientCount:      len(h.subscribers),
+		ClientCount:      clients,
 		PendingApprovals: len(h.pending),
 	}
 }
@@ -186,6 +204,18 @@ func (h *Hub) Call(ctx context.Context, method string, params json.RawMessage) (
 	}
 	conn := h.conn
 	h.mu.Unlock()
+	return h.callOnConn(ctx, conn, method, params)
+}
+
+// CallInSession binds a queued action to the connection that identified its owner.
+func (h *Hub) CallInSession(ctx context.Context, epoch, generation uint64, method string, params json.RawMessage) (json.RawMessage, *RPCError, error) {
+	h.mu.Lock()
+	conn := h.conn
+	ok := conn != nil && h.connected && h.epoch == epoch && h.accountGeneration == generation
+	h.mu.Unlock()
+	if !ok {
+		return nil, nil, errors.New("queue session changed")
+	}
 	return h.callOnConn(ctx, conn, method, params)
 }
 
@@ -420,6 +450,11 @@ func (h *Hub) readLoop(conn *websocket.Conn) error {
 		}
 
 		if msg.Method != "" {
+			if msg.Method == "account/updated" {
+				h.mu.Lock()
+				h.accountGeneration++
+				h.mu.Unlock()
+			}
 			if msg.Method == "serverRequest/resolved" {
 				h.resolvePendingByNotification(msg.Params)
 			}
@@ -501,6 +536,9 @@ func (h *Hub) broadcast(env Envelope) {
 	h.mu.Lock()
 	subs := make([]*Subscriber, 0, len(h.subscribers))
 	for s := range h.subscribers {
+		if s.internal && env.Kind == "notification" && !(strings.HasPrefix(env.Method, "turn/") || strings.HasPrefix(env.Method, "thread/") || env.Method == "account/updated" || env.Method == "serverRequest/resolved") {
+			continue
+		}
 		subs = append(subs, s)
 	}
 	h.mu.Unlock()
@@ -573,4 +611,21 @@ func normalizeIDKey(raw json.RawMessage) string {
 		return ""
 	}
 	return trimmed
+}
+
+// SessionKey changes when the upstream reconnects or reports an account change.
+func (h *Hub) SessionKey() (uint64, uint64, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.epoch, h.accountGeneration, h.connected
+}
+
+func (h *Hub) Pending() []PendingRequest {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.pendingListLocked()
+}
+
+func (h *Hub) PublishQueue(snapshot json.RawMessage) {
+	h.broadcast(Envelope{Kind: "notification", Method: "queue/updated", Params: snapshot})
 }

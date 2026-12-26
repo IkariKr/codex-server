@@ -46,6 +46,7 @@ type activeWS struct {
 
 // Server serves the codex-server REST, WebSocket, upload, and SPA endpoints.
 type Server struct {
+	queues  *queueService
 	dot     dotGate
 	images  imageIndex
 	cfg     Config
@@ -66,6 +67,9 @@ func New(cfg Config) *Server {
 		wsConns: make(map[*activeWS]struct{}),
 		stopCh:  make(chan struct{}),
 	}
+	if cfg.Hub != nil {
+		s.queues = newQueueService(cfg.Hub, cfg.DataDir)
+	}
 	s.registerRoutes()
 	s.handler = s.mux
 	go s.sessionWatchLoop()
@@ -78,6 +82,9 @@ func (s *Server) Close() {
 	case <-s.stopCh:
 	default:
 		close(s.stopCh)
+		if s.queues != nil {
+			s.queues.close()
+		}
 	}
 	s.DisconnectAllWS()
 }
@@ -601,7 +608,14 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) dispatchWSRPC(ctx context.Context, req appserver.Envelope, outCh chan<- appserver.Envelope) error {
 	callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	res, rpcErr, err := s.cfg.Hub.Call(callCtx, req.Method, req.Params)
+	if req.Method == "turn/start" && s.queues.hasWaiting(req.Params) {
+		return sendReliable(ctx, outCh, appserver.Envelope{Kind: "rpc_result", ID: req.ID, Error: &appserver.RPCError{Code: -32000, Message: "This thread has queued messages. Refresh the queue before sending."}})
+	}
+	call := s.cfg.Hub.Call
+	if strings.HasPrefix(req.Method, "queue/") {
+		call = s.queues.rpc
+	}
+	res, rpcErr, err := call(callCtx, req.Method, req.Params)
 	switch req.Method {
 	case "thread/read", "thread/resume", "thread/turns/list", "thread/fork", "turn/start":
 		s.images.observe(res)

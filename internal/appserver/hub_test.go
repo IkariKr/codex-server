@@ -314,3 +314,26 @@ func TestHubRequestUserInputFlow(t *testing.T) {
 	}
 	t.Fatalf("expected PendingApprovals=0 after serverRequest/resolved, got %d", hub.Status().PendingApprovals)
 }
+
+func TestSchedulerDoesNotCountAsBrowser(t *testing.T) {
+	h := NewHub("ws://127.0.0.1:1", "test")
+	defer h.Close()
+	sub := h.SubscribeScheduler()
+	defer h.Unsubscribe(sub)
+	if h.Status().ClientCount != 0 {
+		t.Fatal("scheduler changed active browser count")
+	}
+	browser, status, _ := h.Subscribe()
+	defer h.Unsubscribe(browser)
+	if status.ClientCount != 1 {
+		t.Fatal("browser count")
+	}
+	h.PublishQueue(json.RawMessage(`{"threadId":"a"}`))
+	if len(browser.C) != 1 || len(sub.C) != 0 {
+		t.Fatal("queue broadcast should reach browsers only")
+	}
+	h.broadcast(Envelope{Kind: "notification", Method: "turn/completed"})
+	if len(sub.C) != 1 {
+		t.Fatal("missed lifecycle event")
+	}
+}

@@ -1,3 +1,5 @@
+import { MessageQueue } from './MessageQueue';
+import type { MessageQueueState, QueueItem } from '../messageQueue';
 import type { Selection } from '../modelSelection';
 import type { UsageState } from './ModelUsage';
 import { ModelPicker } from './ModelPicker';
@@ -8,11 +10,23 @@ import { ContextMeter } from './ContextMeter';
 import type { ContextUsage } from '../contextUsage';
 import { AttachmentStrip, type DraftAttachment } from './AttachmentStrip';
 import { useLayoutEffect, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Paperclip, Send, Square, X } from 'lucide-react';
+import { ListPlus, Paperclip, Send, Square, X } from 'lucide-react';
 import type { ModelInfo, UploadedAttachment } from '../types';
 import { uploadAttachment, UnauthorizedError } from '../api/client';
 
+// Async uploads and queue edits always finish against the originating thread.
+function useThreadValue<T>(threadId: string | null, initial: T) {
+  const [values, setValues] = useState(new Map<string | null, T>());
+  const set = (next: T | ((value: T) => T)) => setValues(prev => {
+    const value = typeof next === 'function' ? (next as (value: T) => T)(prev.get(threadId) ?? initial) : next;
+    return new Map(prev).set(threadId, value);
+  });
+  return [values.get(threadId) ?? initial, set] as const;
+}
+
 interface Props {
+  messages: MessageQueueState;
+  turnId?: string;
   threadId: string | null;
   usage?: ContextUsage | null;
   disabled: boolean;
@@ -26,13 +40,13 @@ interface Props {
   onModeChange: (m: 'default' | 'plan') => void;
   cwd?: string;
   rpc: <T>(method: string, params: Record<string, unknown>) => Promise<T>;
-  onSend: (text: string, attachments: UploadedAttachment[], skills: ReturnType<typeof referencedSkills>, plan: boolean) => Promise<void>;
+  onSend: (text: string, attachments: UploadedAttachment[], skills: ReturnType<typeof referencedSkills>, plan: boolean, enqueueId?: string) => Promise<void>;
   onInterrupt: () => void;
   onUnauthorized?: () => void;
 }
 
 export function Composer({
-  threadId, usage, cwd, rpc,
+  threadId, usage, cwd, rpc, messages, turnId,
   disabled,
   isTurnActive,
   models,
@@ -45,7 +59,8 @@ export function Composer({
   onInterrupt,
   onUnauthorized,
 }: Props) {
-  const [text, setText] = useState('');
+  const [text, setText] = useThreadValue(threadId, '');
+  const queuing = isTurnActive || !!messages.queue?.items.length;
   const textarea = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const el = textarea.current;
@@ -75,7 +90,7 @@ export function Composer({
       window.removeEventListener('resize', resize);
     };
   }, [text]);
-  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const [attachments, setAttachments] = useThreadValue<DraftAttachment[]>(threadId, []);
   const previews = useRef(new Set<string>());
   useEffect(() => {
     const urls = previews.current;
@@ -83,8 +98,8 @@ export function Composer({
   }, []);
   const uploading = attachments.some(item => !item.uploaded && !item.error);
   const incomplete = attachments.some(item => !item.uploaded);
-  const [sending, setSending] = useState(false);
-  const [errorText, setErrorText] = useState<string | null>(null);
+  const [sending, setSending] = useThreadValue(threadId, false);
+  const [errorText, setErrorText] = useThreadValue<string | null>(threadId, null);
   const composingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -95,7 +110,7 @@ export function Composer({
   const [dismissed, dismiss] = useState(false);
   const [index, highlight] = useState(0);
   const [catalog, setCatalog] = useState<{ cwd?: string; skills: Skill[] }>();
-  const [chosen, choose] = useState<Skill[]>([]);
+  const [chosen, choose] = useThreadValue<Skill[]>(threadId, []);
   const [notice, setNotice] = useState('');
   const token = !dismissed && !inputDisabled && !sending && shortcut(text, caret);
   const visible = !!token;
@@ -104,7 +119,6 @@ export function Composer({
   rpcRef.current = rpc;
   useEffect(() => {
     setNotice('');
-    choose([]);
     dismiss(true);
   }, [threadId]);
   useEffect(() => {
@@ -131,7 +145,7 @@ export function Composer({
   function selectOption(option: Choice) {
     if (!token) return;
     const skill = option.skill;
-    if (!skill && option.key !== 'skills' && isTurnActive) {
+    if (!skill && option.key !== 'skills' && option.key !== 'plan' && queuing) {
       dismiss(true);
       setErrorText(t('input.wait'));
       return;
@@ -149,11 +163,38 @@ export function Composer({
     requestAnimationFrame(() => textarea.current?.setSelectionRange(pos,pos));
   }
 
+  const lastEnqueue = useRef<{draft: string; id: string} | undefined>(undefined);
+  async function editQueued({id, draft}: QueueItem) {
+    if (text || attachments.length) throw new Error(t('queue.draft'));
+    if (inputDisabled || sending) return;
+    const field = textarea.current;
+    setSending(true);
+    try {
+      await messages.mutate('remove', {id});
+      setText(draft.text);
+      setAttachments((draft.attachments || []).map(uploaded => ({
+        uploaded,
+        preview: uploaded.isImage ? '/api/uploads/' + encodeURIComponent(uploaded.id) + '/' + encodeURIComponent(uploaded.filename) : undefined,
+      })));
+      choose((draft.skills || []).map(skill => ({ ...skill, enabled: true, description: '' })));
+      onSelectionChange(draft.selection);
+      onModeChange(draft.mode);
+      dismiss(true);
+      requestAnimationFrame(() => {
+        if (field?.dataset.thread !== threadId) return;
+        field.focus();
+        field.setSelectionRange(draft.text.length, draft.text.length);
+      });
+    } finally {
+      setSending(false);
+    }
+  }
+
   const handleSubmit = async () => {
     const trimmed = text.trim();
     if ((!trimmed && attachments.length === 0) || inputDisabled || sending || incomplete) return;
     const command = parseCommand(trimmed);
-    if (command && isTurnActive) return setErrorText(t('input.wait'));
+    if (command && command.key !== 'plan' && command.key !== 'skills' && queuing) return setErrorText(t('input.wait'));
     if (command?.key === 'skills') {
       setText('@' + command.arg); setCaret(command.arg.length + 1); dismiss(false); textarea.current?.focus(); return;
     }
@@ -181,7 +222,20 @@ export function Composer({
         return;
       }
       const body = command?.arg || trimmed;
-      await onSend(body, currentAttachments.map(item => item.uploaded!), referencedSkills(body,chosen), command?.key === 'plan');
+      const files = currentAttachments.map(item => item.uploaded!);
+      const skills = referencedSkills(body, chosen);
+      const plan = command?.key === 'plan';
+      let enqueueId: string | undefined;
+      if (queuing) {
+        const draft = JSON.stringify([threadId, body, files, skills, selection, plan ? 'plan' : mode]);
+        if (lastEnqueue.current?.draft !== draft) {
+          const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+          lastEnqueue.current = {draft, id};
+        }
+        enqueueId = lastEnqueue.current.id;
+      }
+      await onSend(body, files, skills, plan, enqueueId);
+      lastEnqueue.current = undefined;
       choose([]);
       currentAttachments.forEach(releasePreview);
       setAttachments([]);
@@ -217,6 +271,7 @@ export function Composer({
   async function uploadBatch(batch: DraftAttachment[]) {
     let unauthorized = false;
     for (const item of batch) {
+      if (!item.file) continue;
       try {
         if (unauthorized) throw new UnauthorizedError();
         const uploaded = await uploadAttachment(item.file);
@@ -247,6 +302,8 @@ export function Composer({
   return (
     <div className="border-t border-slate-800/80 bg-[#0d131f] px-3 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:px-6">
       <div className="mx-auto max-w-3xl space-y-2">
+        <MessageQueue state={messages} turnId={turnId} disabled={inputDisabled || sending}
+          onEdit={editQueued} onError={setErrorText} />
         {notice && <button type="button" role="status" onClick={() => setNotice('')} className="block max-h-20 overflow-auto max-w-full break-words text-left text-xs text-sky-300">{notice} ×</button>}
         {errorText && (
           <div className="flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-200">
@@ -312,6 +369,7 @@ export function Composer({
 
             <textarea
               ref={textarea}
+              data-thread={threadId || undefined}
               rows={1}
               value={text}
               disabled={inputDisabled || sending}
@@ -333,7 +391,7 @@ export function Composer({
                 composingRef.current = false;
               }}
               placeholder={
-                blockedReason || (isTurnActive ? t('input.follow') : t('input.message'))
+                blockedReason || (queuing ? t('input.follow') : t('input.message'))
               }
               className="overflow-y-auto min-w-0 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
@@ -353,10 +411,11 @@ export function Composer({
               type="button"
               disabled={inputDisabled || sending || incomplete || (!text.trim() && attachments.length === 0)}
               onClick={() => void handleSubmit()}
-              title={t('input.send')}
+              data-testid={queuing ? 'queue-add' : undefined}
+              title={queuing ? t('queue.add') : t('input.send')}
               className="shrink-0 rounded-xl bg-sky-500 p-2 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <Send className="h-4 w-4" />
+              {queuing ? <ListPlus className="h-4 w-4" /> : <Send className="h-4 w-4" />}
             </button>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { useMessageQueue, type QueueDraft } from './messageQueue';
 import { emptySelection, selectModel, fastTier, readSelection, saveSelection, type Selection } from './modelSelection';
 import { useModelUsage } from './components/ModelUsage';
 import { t as tr } from './i18n.ts';
@@ -505,7 +506,8 @@ export function App() {
   );
 
   const activeTurns = activeThreadId ? turnsByThread[activeThreadId] || [] : [];
-  const isTurnActive = activeTurns.some((t) => t.status === 'inProgress');
+  const activeTurn = activeTurns.find(t => t.status === 'inProgress');
+  const isTurnActive = !!activeTurn;
 
   useEffect(() => {
     if (activeThreadId) rememberThread(activeThreadId);
@@ -602,9 +604,9 @@ export function App() {
   const setEdit = (next?: Edit) => {
     if (activeThreadId) setEdits(prev => ({ ...prev, [activeThreadId]: next }));
   };
-  const handleSend = async (text: string, attachments: UploadedAttachment[], replacement?: UserInputPart[], sendMode = mode, skills: UserInputPart[] = []) => {
+  const handleSend = async (text: string, attachments: UploadedAttachment[], replacement?: UserInputPart[], sendMode = mode, skills: QueueDraft['skills'] = [], enqueueId?: string) => {
     const client = clientRef.current;
-    if (!client || !activeThreadId) return;
+    if (!client || !activeThreadId) throw new Error(tr('core.offline'));
 
     const input: UserInputPart[] = replacement || [...skills];
     const fileNotes: string[] = [];
@@ -621,7 +623,24 @@ export function App() {
     }
 
     const id = 'local-' + ++draftId.current;
-    const current = replacement ? undefined : activeTurns.find(t => t.status === 'inProgress');
+    const current = replacement ? undefined : activeTurn;
+    const turnParams: Record<string, unknown> = {
+      threadId: activeThreadId,
+      input,
+      effort: effort || undefined,
+      serviceTier: selection.fast ? fastTier(models.find(m => m.model === selectedModel)) ?? 'default' : 'default',
+    };
+    if (selectedModel) {
+      turnParams.model = selectedModel;
+    }
+    if (selectedModel) turnParams.collaborationMode = collaboration(sendMode, selectedModel, effort);
+
+    if (enqueueId) {
+      const queued: QueueDraft = {text, attachments, skills, selection, mode: sendMode};
+      await messages.mutate('add', {id: enqueueId, turnId: current?.id, draft: queued, params: turnParams});
+      return;
+    }
+
     const draft: LocalDraft = {
       threadId: activeThreadId, turnId: current?.id,
       item: { id, type: 'userMessage', content: input },
@@ -646,17 +665,6 @@ export function App() {
           persistExtendedHistory: true,
         });
       }
-
-      const turnParams: Record<string, unknown> = {
-        threadId: activeThreadId,
-        input,
-        effort: effort || undefined,
-        serviceTier: selection.fast ? fastTier(models.find(m => m.model === selectedModel)) ?? 'default' : 'default',
-      };
-      if (selectedModel) {
-        turnParams.model = selectedModel;
-      }
-      if (selectedModel) turnParams.collaborationMode = collaboration(sendMode, selectedModel, effort);
 
       const { turn } = await client.rpc<{ turn: TurnRecord }>('turn/start', turnParams);
       if (turn?.id) {
@@ -726,6 +734,13 @@ export function App() {
   };
 
   const effectiveConnected = wsOpen && status.connected;
+  const messages = useMessageQueue(clientRef.current, effectiveConnected, activeThreadId);
+  const lastStarted = messages.queue?.lastStarted;
+  useEffect(() => {
+    if (activeThreadId && lastStarted?.mode === 'plan') {
+      setPlanTurns(prev => ({ ...prev, [activeThreadId]: lastStarted.id }));
+    }
+  }, [activeThreadId, lastStarted?.id, lastStarted?.mode]);
   const modelUsage = useModelUsage(clientRef.current, effectiveConnected);
   useEffect(() => {
     if (!effectiveConnected) return;
@@ -1139,6 +1154,8 @@ export function App() {
 
         <div hidden={!activeThreadId} className="shrink-0">
           <Composer
+            messages={messages}
+            turnId={activeTurn?.id}
             threadId={activeThreadId}
             usage={activeThreadId ? usage[activeThreadId] : null}
             disabled={!effectiveConnected || !activeThreadId || !!controls.draft}
@@ -1154,7 +1171,7 @@ export function App() {
               if (!clientRef.current) throw new Error(tr('core.offline'));
               return clientRef.current.rpc(method, params);
             }}
-            onSend={(text, files, skills, plan) => handleSend(text, files, undefined, plan ? 'plan' : mode, skills)}
+            onSend={(text, files, skills, plan, enqueueId) => handleSend(text, files, undefined, plan ? 'plan' : mode, skills, enqueueId)}
             onInterrupt={() => void handleInterrupt()}
             onUnauthorized={() => setAuthState('login')}
           />
