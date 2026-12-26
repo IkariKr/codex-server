@@ -38,6 +38,17 @@ Phone / Desktop Browser (PWA)
 
 ## Quick Start
 
+### Windows double-click startup (new bundles)
+
+1. Install and sign in to Codex Desktop. Download the Windows x64 `windows_amd64.zip` from [Releases](https://github.com/IkariKr/codex-server/releases) and extract the entire archive to a separate folder. No build tools are required.
+2. Double-click `codex-server.exe`. Set a separate web password (8+ characters) on first launch. Existing passwords are preserved.
+3. For optional dot support, drag a project folder already trusted by Codex into the console and press Enter. Press Enter alone to skip. Delete `dot-folder.txt` in the data directory to choose again.
+4. The browser opens at http://127.0.0.1:8790/ . Keep the console open. Press Ctrl+C to stop before upgrading to a fresh folder. Keep your data directory.
+
+Startup binds to localhost only. For phone access, configure an authenticated HTTPS reverse proxy or trusted private network. Never expose an unauthenticated server publicly. Windows ARM64 and v0.1.4 or earlier archives omit the [dot helper](docs/dot-preview.md).
+
+### Manual deployment
+
 ### 1. Build from source (or download a [GitHub Release](https://github.com/IkariKr/codex-server/releases/latest))
 
 Requirements: Go 1.26+, Node.js 20+, and Codex CLI / Codex Desktop installed.

@@ -44,8 +44,44 @@ jobs:
           go vet ./...
           go test -race ./...
 
+  dot-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          repository: openai/codex
+          ref: 6d5485746bb95778e985fd7045971805cf0fa73e
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: |
+            codex-rs
+            .cargo
+            patches
+      - name: Build and test Windows x64 helper
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          ./native/dot/build.ps1 -Source (Resolve-Path upstream).Path -Release
+          if ($LASTEXITCODE) { throw 'Helper build failed' }
+          New-Item -ItemType Directory bundle
+          Copy-Item upstream/dot-helper/target/release/codex-dot-tasks.exe bundle/
+          Copy-Item upstream/LICENSE bundle/CODEX-LICENSE
+          Copy-Item upstream/NOTICE bundle/CODEX-NOTICE
+          Copy-Item docs/dot-preview.md bundle/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dot-windows-amd64
+          path: bundle/
+          if-no-files-found: error
+
   goreleaser:
-    needs: verify
+    needs: [verify, dot-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +104,12 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dot-windows-amd64
+          path: extras/windows_amd64
+      - run: test -s extras/windows_amd64/codex-dot-tasks.exe
 
       - uses: goreleaser/goreleaser-action@v6
         with:

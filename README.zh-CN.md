@@ -38,6 +38,17 @@
 
 ## 快速开始
 
+### Windows 双击启动（从含助手的新版开始）
+
+1. 安装并登录 Codex Desktop。在 [Releases](https://github.com/IkariKr/codex-server/releases) 下载 Windows x64 的 `windows_amd64.zip`，完整解压到独立文件夹。无需 Go、Node.js 或 Rust。
+2. 双击 `codex-server.exe`，首次设置独立的网页密码（至少 8 位）。已有密码会保留。
+3. 可选启用 dot。把已在 Codex 中信任的项目文件夹拖入窗口，按回车确认。直接回车可跳过。程序记住选择，删除数据目录中的 `dot-folder.txt` 可重新选择。
+4. 浏览器自动打开 http://127.0.0.1:8790/ 。保持窗口开启，按 Ctrl+C 停止。升级时先停止旧版，再解压新版到新目录，保留原数据目录。
+
+默认仅本机可访问。手机访问需额外配置带认证的 HTTPS 反向代理或受信任的私有网络。不要将无认证服务暴露到公网。Windows ARM64 和 v0.1.4 及更早版本的压缩包不含 dot 助手。详情见 [dot 说明](docs/dot-preview.md)。
+
+### 手动部署
+
 ### 1. 从源码构建（或直接下载 [GitHub Release](https://github.com/IkariKr/codex-server/releases/latest)）
 
 前置依赖：Go 1.26+、Node.js 20+、本机已安装 Codex CLI 或 Codex Desktop。

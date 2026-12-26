@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Source)
+param([Parameter(Mandatory)][string]$Source, [switch]$Release)
 $ErrorActionPreference='Stop'
 $root=Join-Path $Source 'codex-rs'
 if ((git -C $root rev-parse HEAD) -ne '6d5485746bb95778e985fd7045971805cf0fa73e'){throw 'Wrong Codex revision'}
@@ -34,7 +34,9 @@ Push-Location $root
 try {
 cargo +1.99.1 test -j 8 --manifest-path "$dir/Cargo.toml"
 if ($LASTEXITCODE){throw 'Native tests failed'}
-cargo +1.99.1 build --locked -j 8 --manifest-path "$dir/Cargo.toml"
+$profileArgs = @()
+if ($Release) { $profileArgs = @('--release') }
+cargo +1.99.1 build @profileArgs --locked -j 8 --manifest-path "$dir/Cargo.toml"
 if ($LASTEXITCODE){throw 'Native build failed'}
 
 } finally { Pop-Location }

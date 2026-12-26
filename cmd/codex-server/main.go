@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // Version is overridden at build time via -ldflags "-X main.Version=...".
@@ -21,6 +22,15 @@ func defaultDataDir() string {
 }
 
 func main() {
+	if len(os.Args) < 2 && runtime.GOOS == "windows" {
+		if err := quickStart(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			fmt.Println("Press Enter to exit / 按回车退出")
+			fmt.Scanln()
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) < 2 {
 		printUsage()
 		os.Exit(2)

@@ -40,6 +40,8 @@ archives:
       - README.zh-CN.md
       - DISCLAIMER.md
       - SECURITY.md
+      - src: 'extras/{{ .Os }}_{{ .Arch }}/*'
+        strip_parent: true
 
 checksum:
   name_template: checksums.txt

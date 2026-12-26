@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -20,6 +21,10 @@ import (
 )
 
 func runServe(args []string) error {
+	return serve(args, nil, nil)
+}
+
+func serve(args []string, listener net.Listener, ready func()) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	listenAddr := fs.String("listen", "127.0.0.1:8790", "HTTP listen address")
 	upstreamWS := fs.String("upstream-ws", "ws://127.0.0.1:3845", "Codex app-server WebSocket URL")
@@ -118,7 +123,12 @@ func runServe(args []string) error {
 	}()
 
 	log.Printf("[codex-server] listening on http://%s (upstream=%s, auth=%v)", *listenAddr, *upstreamWS, authMgr.AuthEnabled())
-	err = httpSrv.ListenAndServe()
+	if listener != nil {
+		ready()
+		err = httpSrv.Serve(listener)
+	} else {
+		err = httpSrv.ListenAndServe()
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		<-shutDone
 		return nil
