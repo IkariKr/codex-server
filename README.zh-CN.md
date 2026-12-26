@@ -2,7 +2,7 @@
 
 # Codex Server
 
-面向官方 **`codex app-server`** 的自托管、移动端优先 PWA Web 控制台与伴侣网关——Go 单二进制分发，内嵌 React + TypeScript 前端。
+**在 Codex Desktop 开始，在手机上继续。** 通过自托管的网页查看实时进度、检查代码改动，随时给正在执行的任务补充指令。
 
 [![release](https://img.shields.io/github/v/release/IkariKr/codex-server?style=flat-square&color=4f7cff)](https://github.com/IkariKr/codex-server/releases/latest)
 [![ci](https://img.shields.io/github/actions/workflow/status/IkariKr/codex-server/ci.yml?branch=main&style=flat-square)](https://github.com/IkariKr/codex-server/actions/workflows/ci.yml)
@@ -10,40 +10,41 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
+![Codex Server](docs/media/cover-zh.png)
+
+[快速开始](#快速开始) · [下载发布版](https://github.com/IkariKr/codex-server/releases/latest) · [dot 配置](docs/dot-preview.md)
+
 </div>
 
----
+## 桌面和手机，共用同一个会话
 
-## 核心特性
+在电脑上让 Codex 给阅读器加夜间模式。出门后，打开手机上的原会话，看看改了哪些文件，再补一句「切换主题时也测一下阅读进度」。
 
-与基于 `codex exec` 的封装工具不同，`codex-server` 直接使用原生 `codex app-server` WebSocket JSON-RPC 协议：
+**Windows 推荐桌面联动**。Codex Desktop 和手机端通过同一个 `app-server` 跟进正在执行的任务。v0.1.4 需手动联动，下面的双击引导适用于新版预览包。手机访问还需配置网络。
 
-- **完整读取全量本地会话**：直接由官方 `app-server` 列出与读取历史（含 `.jsonl.zst` 压缩历史与归档会话）。
-- **完整交互能力**：支持流式 Markdown / 命令 / Diff / 推理卡片、**命令/文件变更/提问交互式审批弹窗**、运行中插话（`turn/steer`）、中断（`turn/interrupt`）、分支（`thread/fork`）、模型与思考强度切换及 Plan 模式。
-- **与 Codex Desktop 同源流转**：通过 `codex-server desktop`（注入 `CODEX_APP_SERVER_WS_URL`）拉起桌面端，即可让 **Codex Desktop、官方远程控制、终端 `codex --remote` 与本 Web UI** 共用**同一个 `app-server` 进程**。
-- **移动端优先 PWA**：支持添加主屏幕全屏运行、`100dvh` 安全区布局、中文输入法防回车误发送与附件上传。
+会话与模型设置 | dot 对话 | 活动进度
+:---: | :---: | :---:
+<img src="docs/media/tour-zh.gif" width="260" alt="会话与模型设置"> | <img src="docs/media/dot.png" width="260" alt="dot 对话"> | <img src="docs/media/activity.png" width="260" alt="活动进度">
 
-```text
-手机 / 桌面浏览器 (PWA)
-          │  HTTP + WebSocket (/api/ws)
-          ▼
-    codex-server (Go 单二进制，内置密码认证或回环 --no-auth)
-          │  JSON-RPC over WebSocket (ws://127.0.0.1:3845)
-          ▼
-  codex app-server ◄──── Codex Desktop (CODEX_APP_SERVER_WS_URL)
-                     ◄──── codex --remote ws://127.0.0.1:3845
-```
+在项目列表里找到原会话，打开模型面板查看额度，再调整下一轮的推理强度。Windows 的 dot 预览还支持查看活动、发送附件和接管云端浏览器。
+
+[项目列表](docs/media/projects.png) · [编程对话](docs/media/chat.png) · [模型与额度](docs/media/models.png)
+
+_画面使用虚构的项目、对话和额度。模型与功能以实际账号支持为准。_
 
 ---
 
 ## 快速开始
 
-### Windows 双击启动（从含助手的新版开始）
+### Windows 双击启动
+
+> 使用 v0.1.4 或更早版本时，请按下方[手动部署](#手动部署)操作。双击引导和内置 dot 助手需要新版 Windows x64 包。
 
 1. 安装并登录 Codex Desktop。在 [Releases](https://github.com/IkariKr/codex-server/releases) 下载 Windows x64 的 `windows_amd64.zip`，完整解压到独立文件夹。无需 Go、Node.js 或 Rust。
 2. 双击 `codex-server.exe`，首次设置独立的网页密码（至少 8 位）。已有密码会保留。
-3. 可选启用 dot。把已在 Codex 中信任的项目文件夹拖入窗口，按回车确认。直接回车可跳过。程序记住选择，删除数据目录中的 `dot-folder.txt` 可重新选择。
-4. 浏览器自动打开 http://127.0.0.1:8790/ 。保持窗口开启，按 Ctrl+C 停止。升级时先停止旧版，再解压新版到新目录，保留原数据目录。
+3. **桌面联动（推荐）**。回车选联动，再回车记住选择。输入 `2` 可独立启动 Web，不拉起桌面端。选择不记住（`n`）时下次会再询问。停止 Web 后运行 `.\codex-server.exe setup` 可重新选择。
+4. Windows x64 会自动复用 Codex 已信任的本地项目目录。个人会话就绪后才显示 dot，无需拖入文件夹。没有可信目录时，先在 Codex 中打开并信任一个项目，再重启服务。
+5. 浏览器自动打开 http://127.0.0.1:8790/ 。保持窗口开启，按 Ctrl+C 停止。升级时先停止旧版，再解压新版到新目录，保留原数据目录。
 
 默认仅本机可访问。手机访问需额外配置带认证的 HTTPS 反向代理或受信任的私有网络。不要将无认证服务暴露到公网。Windows ARM64 和 v0.1.4 及更早版本的压缩包不含 dot 助手。详情见 [dot 说明](docs/dot-preview.md)。
 
@@ -74,13 +75,38 @@ go build -trimpath -o codex-server ./cmd/codex-server
 ./codex-server serve --listen 127.0.0.1:8790 --no-auth
 ```
 
-### 4. （可选）联动 Codex Desktop 共用同一个 `app-server`
+### 4. Windows 推荐联动 Codex Desktop
 
-```bash
-./codex-server desktop --upstream-ws ws://127.0.0.1:3845
+双击启动并选择联动后，浏览器先打开，后台检查桌面连接。已联动就复用，未启动就尝试启动。若桌面端已打开但未联动，请等当前任务完成后完全退出桌面端，在程序所在目录打开 PowerShell 执行下面的第一条命令。第二条只检查状态，需使用新版预览包。
+
+```powershell
+.\codex-server.exe desktop
+.\codex-server.exe desktop --status
 ```
 
-该命令会先确保共享 `codex app-server` 在 `ws://127.0.0.1:3845` 就绪，再以 `CODEX_APP_SERVER_WS_URL=ws://127.0.0.1:3845` 拉起 Codex Desktop。
+`linked` 表示桌面端已连接指定的本机后端，`separate` 表示已运行但未连接该端口，`closed` 表示未检测到桌面进程。默认地址为 `ws://127.0.0.1:3845`。联动模式会保留共享后端，停止 Web 不会主动结束桌面任务。独立模式仍可复用已在该地址运行的后端。
+
+---
+
+## 核心特性
+
+与基于 `codex exec` 的封装工具不同，`codex-server` 直接使用原生 `codex app-server` WebSocket JSON-RPC 协议：
+
+- **完整读取全量本地会话**：直接由官方 `app-server` 列出与读取历史（含 `.jsonl.zst` 压缩历史与归档会话）。
+- **完整交互能力**：支持流式 Markdown / 命令 / Diff / 推理卡片、**命令/文件变更/提问交互式审批弹窗**、运行中插话（`turn/steer`）、中断（`turn/interrupt`）、分支（`thread/fork`）、模型与思考强度切换及 Plan 模式。
+- **与 Codex Desktop 同源流转**：通过 `codex-server desktop`（注入 `CODEX_APP_SERVER_WS_URL`）拉起桌面端，即可让 **Codex Desktop、官方远程控制、终端 `codex --remote` 与本 Web UI** 共用**同一个 `app-server` 进程**。
+- **移动端优先 PWA**：支持添加主屏幕全屏运行、`100dvh` 安全区布局、中文输入法防回车误发送与附件上传。
+
+```text
+手机 / 桌面浏览器 (PWA)
+          │  HTTP + WebSocket (/api/ws)
+          ▼
+    codex-server (Go 单二进制，内置密码认证或回环 --no-auth)
+          │  JSON-RPC over WebSocket (ws://127.0.0.1:3845)
+          ▼
+  codex app-server ◄──── Codex Desktop (CODEX_APP_SERVER_WS_URL)
+                     ◄──── codex --remote ws://127.0.0.1:3845
+```
 
 ---
 
@@ -89,7 +115,9 @@ go build -trimpath -o codex-server ./cmd/codex-server
 | 命令 | 说明 |
 | :--- | :--- |
 | `codex-server serve` | 启动 Web UI 与 RPC 复用网关（支持 `--listen`、`--upstream-ws`、`--spawn-app-server`、`--no-auth`、`--trusted-proxies`、`--data-dir`、`--max-upload-mb`） |
-| `codex-server desktop` | 确保共享 `app-server` 就绪并启动接入它的 Codex Desktop |
+| `codex-server desktop` | Windows 联动桌面端，复用已有连接或启动桌面端 |
+| `codex-server desktop --status` | 只读检查联动状态（Windows 预览版） |
+| `codex-server setup` | 停止 Web 服务后重新选择启动模式（Windows 预览版） |
 | `codex-server doctor` | 诊断 Codex 可执行文件、桌面端启动器、`app-server /readyz` 与认证状态 |
 | `codex-server passwd` | 设置或更新登录密码（PBKDF2-HMAC-SHA256） |
 | `codex-server sessions revoke` | 吊销全部已有 Web 会话（支持 `--data-dir`） |
