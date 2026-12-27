@@ -35,14 +35,22 @@ func (s *Server) handleWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 	// Only thread/read supplies the filesystem authority. Never accept a client root.
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	params, _ := json.Marshal(map[string]any{"threadId": req.ThreadID, "includeTurns": false})
-	raw, rpcErr, err := s.cfg.Hub.Call(ctx, "thread/read", params)
-	var result struct{ Thread struct{ ID, Cwd string } }
-	if err != nil || rpcErr != nil || json.Unmarshal(raw, &result) != nil || result.Thread.ID != req.ThreadID {
+	cwd, ok := s.threadWorkspace(ctx, req.ThreadID)
+	if !ok {
 		writeJSON(w, 502, map[string]string{"error": "Unable to resolve thread workspace"})
 		return
 	}
-	serveWorkspaceFile(w, result.Thread.Cwd, req, filepath.Base(r.URL.Path))
+	serveWorkspaceFile(w, cwd, req, filepath.Base(r.URL.Path))
+}
+
+func (s *Server) threadWorkspace(ctx context.Context, id string) (string, bool) {
+	params, _ := json.Marshal(map[string]any{"threadId": id, "includeTurns": false})
+	raw, rpcErr, err := s.cfg.Hub.Call(ctx, "thread/read", params)
+	var result struct{ Thread struct{ ID, Cwd string } }
+	if err != nil || rpcErr != nil || json.Unmarshal(raw, &result) != nil || result.Thread.ID != id {
+		return "", false
+	}
+	return result.Thread.Cwd, true
 }
 
 var privateName = regexp.MustCompile(`(?i)(^\.|~[0-9]|credentials?|secrets?|password|passwd|(^|[._-])(token|tokens|auth|session|sessions|apikey|api_key|id_rsa|id_ed25519|id_ecdsa|id_dsa|private_key|env)([._-]|$)|\.(key|pem|p12|pfx|jks|kdbx|keystore|sqlite3?|db)$|凭据|密钥)`)

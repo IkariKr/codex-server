@@ -92,6 +92,7 @@ export function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [pageError, setPageError] = useState(false);
   const generation = useRef(0);
+  const [branchRevision, refreshBranch] = useState(0);
   const [loadingList, setLoadingList] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
   const [threadsCursor, setThreadsCursor] = useState<string | null>(null);
@@ -391,6 +392,7 @@ export function App() {
       }
 
       if (m === 'turn/completed' && p.threadId && p.turn) {
+        if (p.threadId === activeThreadRef.current) refreshBranch(n => n + 1);
         setTurnsByThread((prev) => {
           const cur = prev[p.threadId] || [];
           return {
@@ -988,7 +990,10 @@ export function App() {
         waitingUserInputThreadIds={waitingUserInputThreadIds}
         waitingApprovalThreadIds={waitingApprovalThreadIds}
         onClose={() => setSidebarOpen(false)}
-        onRefresh={() => clientRef.current && void loadThreadsAndModels(clientRef.current)}
+        onRefresh={() => {
+          refreshBranch(n => n + 1);
+          if (clientRef.current) void loadThreadsAndModels(clientRef.current);
+        }}
         onLoadMore={(arch) => void handleLoadMore(arch)}
         onSelectThread={(id) => void handleSelectThread(id)}
         onNewThread={(cwd) => void handleNewThread(cwd)}
@@ -1168,6 +1173,7 @@ export function App() {
 
         <div hidden={!activeThreadId} className="shrink-0">
           <Composer
+            branchRevision={branchRevision}
             client={clientRef.current}
             messages={messages}
             turnId={activeTurn?.id}

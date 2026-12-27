@@ -1,3 +1,4 @@
+import { BranchLabel } from './BranchLabel';
 import { usePrediction } from './usePrediction'
 import type { CodexWSClient } from '../api/client'
 import { locale } from '../i18n'
@@ -29,6 +30,7 @@ function useThreadValue<T>(threadId: string | null, initial: T) {
 }
 
 interface Props {
+  branchRevision: number;
   client: CodexWSClient | null;
   messages: MessageQueueState;
   turnId?: string;
@@ -51,7 +53,7 @@ interface Props {
 }
 
 export function Composer({
-  client, threadId, usage, cwd, rpc, messages, turnId,
+  branchRevision, client, threadId, usage, cwd, rpc, messages, turnId,
   disabled,
   isTurnActive,
   models,
@@ -334,7 +336,7 @@ export function Composer({
   }
 
   return (
-    <div className="border-t border-slate-800/80 bg-[#0d131f] px-3 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:px-6">
+    <div className="px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] sm:px-6">
       <div className="mx-auto max-w-3xl space-y-2">
         <MessageQueue state={messages} turnId={turnId} disabled={inputDisabled || sending}
           onEdit={editQueued} onError={setErrorText} />
@@ -351,133 +353,138 @@ export function Composer({
             </button>
           </div>
         )}
-        <div className="relative rounded-2xl border border-slate-700/80 bg-slate-950/90 p-2 focus-within:border-sky-500/70">
-          {visible && options.length > 0 && (
-            <div ref={menu} role="listbox" id="quick-actions" aria-label={t('input.suggest')}
-              className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(34dvh,17rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#151d2c] p-1 shadow-xl">
-              {options.map((o,i) => {
-                const Icon = o.key === 'compact' ? Shrink : o.key === 'goal' ? Target : o.key === 'plan' ? ListChecks : Box;
-                return <button type="button" key={o.key} id={'quick-' + i} role="option" aria-selected={i === index}
-                  onMouseDown={e => e.preventDefault()} onClick={() => selectOption(o)}
-                  className={'flex w-full items-center gap-2 rounded-xl px-2.5 py-3 text-left text-sm text-slate-100 hover:bg-slate-700 ' + (i === index ? 'bg-slate-700/80' : '')}>
-                  <Icon size={16} className="shrink-0 text-sky-300" />
-                  <span className="max-w-[60%] shrink-0 truncate">{o.title}</span>
-                  <span className="truncate text-xs text-slate-400">{o.skill ? o.hint : '/' + o.key + ' · ' + o.hint}</span>
-                </button>;
-              })}
-            </div>
-          )}
-          {attachments.length > 0 && (
-            <AttachmentStrip
-              items={attachments}
-              sending={sending}
-              retryDisabled={inputDisabled || uploading || sending}
-              onRemove={item => {
-                releasePreview(item);
-                setAttachments(list => list.filter(entry => entry !== item));
-              }}
-              onRetry={item => {
-                const pending = { ...item, error: undefined };
-                setAttachments(list => list.map(entry => entry === item ? pending : entry));
-                void uploadBatch([pending]);
-              }}
-            />
-          )}
-          <div className="flex items-end gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => void handleFileChange(e.target.files)}
-            />
-            <button
-              type="button"
-              disabled={inputDisabled || uploading || sending}
-              onClick={() => fileInputRef.current?.click()}
-              title={t('input.attach')}
-              className="shrink-0 rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-40"
-            >
-              <Paperclip className={`h-4 w-4 ${uploading ? 'animate-pulse text-sky-400' : ''}`} />
-            </button>
-
-            <div className="relative flex min-w-0 flex-1">
-            {suggestion && <button type="button" tabIndex={-1} data-testid="prediction"
-              title={locale === 'en' ? 'Tap or press Tab to use suggestion' : locale === 'zh-TW' ? '點按或按 Tab 採用建議' : '点击或按 Tab 采用建议'}
-              onMouseDown={e=>e.preventDefault()} onClick={acceptPrediction}
-              className="absolute inset-y-0 left-0 max-w-[85%] truncate text-left text-sm text-slate-400">
-              {suggestion}
-            </button>}
-            <textarea
-              ref={textarea}
-              data-thread={threadId || undefined}
-              rows={1}
-              value={text}
-              disabled={inputDisabled || sending}
-              onChange={(e) => {
-                setText(e.target.value);
-                setCaret(e.target.selectionStart);
-                dismiss(false); highlight(0); setNotice('');
-                if (errorText) setErrorText(null);
-              }}
-              aria-autocomplete="list"
-              aria-controls={options.length ? 'quick-actions' : undefined}
-              aria-activedescendant={options[index] ? 'quick-' + index : undefined}
-              onSelect={e => setCaret(e.currentTarget.selectionStart)}
-              onKeyDown={handleKeyDown}
-              onCompositionStart={() => {
-                composingRef.current = true;
-              }}
-              onCompositionEnd={() => {
-                composingRef.current = false;
-              }}
-              placeholder={
-                suggestion ? '' : blockedReason || (queuing ? t('input.follow') : t('input.message'))
-              }
-              className="overflow-y-auto min-w-0 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
-            />
+        <div className="rounded-[30px] border border-slate-800/80 bg-[#0d131f] p-1 pb-0">
+          <div className="relative rounded-[24px] border border-slate-700/80 bg-slate-950/90 p-2 shadow-md focus-within:border-sky-500/70">
+            {visible && options.length > 0 && (
+              <div ref={menu} role="listbox" id="quick-actions" aria-label={t('input.suggest')}
+                className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(34dvh,17rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#151d2c] p-1 shadow-xl">
+                {options.map((o,i) => {
+                  const Icon = o.key === 'compact' ? Shrink : o.key === 'goal' ? Target : o.key === 'plan' ? ListChecks : Box;
+                  return <button type="button" key={o.key} id={'quick-' + i} role="option" aria-selected={i === index}
+                    onMouseDown={e => e.preventDefault()} onClick={() => selectOption(o)}
+                    className={'flex w-full items-center gap-2 rounded-xl px-2.5 py-3 text-left text-sm text-slate-100 hover:bg-slate-700 ' + (i === index ? 'bg-slate-700/80' : '')}>
+                    <Icon size={16} className="shrink-0 text-sky-300" />
+                    <span className="max-w-[60%] shrink-0 truncate">{o.title}</span>
+                    <span className="truncate text-xs text-slate-400">{o.skill ? o.hint : '/' + o.key + ' · ' + o.hint}</span>
+                  </button>;
+                })}
+              </div>
+            )}
+            {attachments.length > 0 && (
+              <AttachmentStrip
+                items={attachments}
+                sending={sending}
+                retryDisabled={inputDisabled || uploading || sending}
+                onRemove={item => {
+                  releasePreview(item);
+                  setAttachments(list => list.filter(entry => entry !== item));
+                }}
+                onRetry={item => {
+                  const pending = { ...item, error: undefined };
+                  setAttachments(list => list.map(entry => entry === item ? pending : entry));
+                  void uploadBatch([pending]);
+                }}
+              />
+            )}
+            <div className="relative mx-2 flex min-w-0 mb-1">
+              {suggestion && <button type="button" tabIndex={-1} data-testid="prediction"
+                title={locale === 'en' ? 'Tap or press Tab to use suggestion' : locale === 'zh-TW' ? '點按或按 Tab 採用建議' : '点击或按 Tab 采用建议'}
+                onMouseDown={e=>e.preventDefault()} onClick={acceptPrediction}
+                className="absolute inset-y-0 left-0 max-w-[85%] truncate text-left text-sm text-slate-400">
+                {suggestion}
+              </button>}
+              <textarea
+                ref={textarea}
+                data-thread={threadId || undefined}
+                rows={1}
+                value={text}
+                disabled={inputDisabled || sending}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setCaret(e.target.selectionStart);
+                  dismiss(false); highlight(0); setNotice('');
+                  if (errorText) setErrorText(null);
+                }}
+                aria-autocomplete="list"
+                aria-controls={options.length ? 'quick-actions' : undefined}
+                aria-activedescendant={options[index] ? 'quick-' + index : undefined}
+                onSelect={e => setCaret(e.currentTarget.selectionStart)}
+                onKeyDown={handleKeyDown}
+                onCompositionStart={() => {
+                  composingRef.current = true;
+                }}
+                onCompositionEnd={() => {
+                  composingRef.current = false;
+                }}
+                placeholder={
+                  suggestion ? '' : blockedReason || (queuing ? t('input.follow') : t('input.message'))
+                }
+                className="overflow-y-auto min-w-0 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              />
 
             </div>
-            {isTurnActive && (
+            <div className="flex items-center gap-1 text-slate-400">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => void handleFileChange(e.target.files)}
+              />
               <button
                 type="button"
-                onClick={onInterrupt}
-                title={t('input.stop')}
-                className="shrink-0 rounded-xl bg-rose-500/20 p-2 text-rose-300 hover:bg-rose-500/30"
+                disabled={inputDisabled || uploading || sending}
+                onClick={() => fileInputRef.current?.click()}
+                title={t('input.attach')}
+                className="shrink-0 rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-40"
               >
-                <Square className="h-4 w-4 fill-current" />
+                <Paperclip className={`h-4 w-4 ${uploading ? 'animate-pulse text-sky-400' : ''}`} />
               </button>
-            )}
 
+              <ModelPicker models={models} selection={selection} onChange={onSelectionChange} usage={modelUsage} />
+
+              <div className="flex-1" />
+              {isTurnActive && (
+                <button
+                  type="button"
+                  onClick={onInterrupt}
+                  title={t('input.stop')}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-rose-500/20 p-2 text-rose-300 hover:bg-rose-500/30"
+                >
+                  <Square className="h-4 w-4 fill-current" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={inputDisabled || sending || incomplete || (!text.trim() && attachments.length === 0)}
+                onClick={() => void handleSubmit()}
+                data-testid={queuing ? 'queue-add' : undefined}
+                title={queuing ? t('queue.add') : t('input.send')}
+                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sky-500 p-2 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {queuing ? <ListPlus className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+          <div className="flex min-h-10 items-center gap-2 px-3 text-xs text-slate-400">
+            <div className="min-w-0 flex-1">
+              {threadId && <BranchLabel key={threadId} threadId={threadId} revision={branchRevision} />}
+            </div>
             <button
               type="button"
-              disabled={inputDisabled || sending || incomplete || (!text.trim() && attachments.length === 0)}
-              onClick={() => void handleSubmit()}
-              data-testid={queuing ? 'queue-add' : undefined}
-              title={queuing ? t('queue.add') : t('input.send')}
-              className="shrink-0 rounded-xl bg-sky-500 p-2 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={disabled || !selectedModel || sending}
+              onClick={() => onModeChange(mode === 'plan' ? 'default' : 'plan')}
+              className={`shrink-0 whitespace-nowrap rounded-lg border px-2 py-1 font-medium transition ${
+                mode === 'plan'
+                  ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+              }`}
             >
-              {queuing ? <ListPlus className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+              <span className="hidden sm:inline">{t('input.mode')}: </span>{mode === 'plan' ? t('input.plan') : t('input.default')}
             </button>
+            <ContextMeter key={threadId} usage={usage} />
           </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] text-slate-400">
-          <ModelPicker models={models} selection={selection} onChange={onSelectionChange} usage={modelUsage} />
-
-          <button
-            type="button"
-            disabled={disabled || !selectedModel || sending}
-            onClick={() => onModeChange(mode === 'plan' ? 'default' : 'plan')}
-            className={`shrink-0 whitespace-nowrap rounded-lg border px-2 py-1 font-medium transition ${
-              mode === 'plan'
-                ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
-                : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <span className="hidden sm:inline">{t('input.mode')}: </span>{mode === 'plan' ? t('input.plan') : t('input.default')}
-          </button>
-          <ContextMeter key={threadId} usage={usage} />
         </div>
       </div>
     </div>

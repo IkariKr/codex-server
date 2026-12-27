@@ -5,7 +5,7 @@ function model(model: string, displayName: string, efforts: string[]) {
     supportedReasoningEfforts: efforts.map(reasoningEffort => ({ reasoningEffort })) }
 }
 
-async function openApp(page: Page, long = false, multi = false) {
+async function openApp(page: Page, long = false, multi = false, branch?: () => string) {
   const models = [
     { ...model('one', 'Model with a very long display name for mobile screens', ['low','medium','high']), isDefault: true },
     { ...model('two', 'Fast model', ['low','medium','high','xhigh']), additionalSpeedTiers:['fast'], serviceTiers:[{id:'priority',name:'Fast'}] },
@@ -25,6 +25,10 @@ async function openApp(page: Page, long = false, multi = false) {
   let socket: WebSocketRoute
   await page.addInitScript(() => localStorage.setItem('codex-server.last-thread','test'))
   await page.route(/^https?:\/\/[^/]+\/api\//, route => route.fulfill({json:{authEnabled:false, configured:false,projects:[],assignments:{}}}))
+  if (branch) await page.route('**/api/git/branch?*', route => {
+    const id = new URL(route.request().url()).searchParams.get('threadId')
+    return route.fulfill({json:{branch:id === 'test' ? branch() : ''}})
+  })
   await page.route('**/api/dot/status',route=>route.fulfill({json:{configured:true,ready:true}}))
   await page.routeWebSocket('**/ws/dot', ws => ws.close())
   await page.routeWebSocket('**/api/ws', ws => {
@@ -152,7 +156,8 @@ for(const [width,height] of [[320,568],[390,844],[844,390],[390,360]]) {
     const {trigger,sheet} = await openApp(page)
     const clip = await page.locator('svg.lucide-paperclip').first().boundingBox()
     const name = await trigger.locator('span').first().boundingBox()
-    expect(name!.x).toBeCloseTo(clip!.x, 0)
+    expect(name!.x).toBeGreaterThan(clip!.x + clip!.width)
+    expect(name!.y + name!.height/2).toBeCloseTo(clip!.y + clip!.height/2, 0)
     await expect(trigger).toBeInViewport({ratio:0.99})
     await expect(page.getByRole('button',{name:/默认/})).toBeInViewport({ratio:0.99})
     await trigger.click()
@@ -287,4 +292,33 @@ test('general menus filter effort locally and confirm shared web search',async({
   await page.mouse.click(380,350)
   await trigger.click()
   await expect(page.locator('.mp-row[aria-expanded=true] + div input[type=range]')).toHaveAttribute('max','1')
+})
+
+test('branch stays below toolbar, refreshes and clears on thread change', async ({page})=>{
+  let branch = 'feat/' + 'long-name-'.repeat(15)
+  const {trigger} = await openApp(page,false,true,()=>branch)
+  const label = page.getByTestId('git-branch')
+  await expect(label).toHaveText(branch)
+  const text = page.locator('textarea:visible')
+  await text.fill('First line\nSecond line')
+  for (const [width,height] of [[320,568],[390,844],[430,932],[844,390],[1280,800],[390,360]]) {
+    await page.setViewportSize({width,height})
+    const mode = page.getByRole('button',{name:/默认/})
+    await expect(mode).toBeInViewport({ratio:0.99})
+    const box = (await label.boundingBox())!
+    expect(box.x+box.width).toBeLessThan((await mode.boundingBox())!.x)
+    expect(box.y).toBeGreaterThan((await trigger.boundingBox())!.y)
+    expect((await text.boundingBox())!.height).toBeGreaterThan(38)
+    await expect(page.locator('svg.lucide-send').first()).toBeInViewport({ratio:0.99})
+  }
+  branch = 'main'
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+  await expect(label).toHaveText(branch)
+  await page.setViewportSize({width:390,height:844})
+  await page.getByRole('button',{name:'打开会话列表'}).click()
+  branch = 'feat/updated'
+  await page.getByTitle('刷新会话').click()
+  await expect(label).toHaveText(branch)
+  await page.locator('[data-thread-id="other"]:visible').first().click()
+  await expect(label).toHaveCount(0)
 })
