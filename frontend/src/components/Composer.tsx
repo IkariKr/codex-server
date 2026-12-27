@@ -138,6 +138,7 @@ export function Composer({
     return () => urls.forEach(url => URL.revokeObjectURL(url));
   }, []);
   const uploading = attachments.some(item => !item.uploaded && !item.error);
+  const hasDraft = !!text.trim() || attachments.length > 0;
   const incomplete = attachments.some(item => !item.uploaded);
   const [sending, setSending] = useThreadValue(threadId, false);
   const [errorText, setErrorText] = useThreadValue<string | null>(threadId, null);
@@ -477,28 +478,30 @@ export function Composer({
               <ModelPicker models={models} selection={selection} onChange={onSelectionChange} usage={modelUsage} />
 
               <div className="flex-1" />
-              {isTurnActive && (
+              <ContextMeter key={threadId} usage={usage} />
+              {isTurnActive && !hasDraft ? (
                 <button
                   type="button"
+                  key="stop"
+                  data-testid="turn-stop"
                   onClick={onInterrupt}
                   title={t('input.stop')}
                   className="relative flex size-8 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-0.5 bg-rose-500/20 p-2 text-rose-300 hover:bg-rose-500/30"
                 >
                   <Square className="size-3.5 fill-current" />
                 </button>
+              ) : (
+                <button key="send"
+                  type="button"
+                  disabled={inputDisabled || sending || incomplete || !hasDraft}
+                  onClick={() => void handleSubmit()}
+                  data-testid={queuing ? 'queue-add' : undefined}
+                  title={queuing ? t('queue.add') : t('input.send')}
+                  className="relative flex size-8 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-0.5 bg-sky-500 p-2 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {queuing ? <ListPlus className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+                </button>
               )}
-
-              <ContextMeter key={threadId} usage={usage} />
-              <button
-                type="button"
-                disabled={inputDisabled || sending || incomplete || (!text.trim() && attachments.length === 0)}
-                onClick={() => void handleSubmit()}
-                data-testid={queuing ? 'queue-add' : undefined}
-                title={queuing ? t('queue.add') : t('input.send')}
-                className="relative flex size-8 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-0.5 bg-sky-500 p-2 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {queuing ? <ListPlus className="h-4 w-4" /> : <Send className="h-4 w-4" />}
-              </button>
             </div>
           </div>
           <div className="flex min-h-10 items-center gap-2 px-3 text-xs text-slate-400">

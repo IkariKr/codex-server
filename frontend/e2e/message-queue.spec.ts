@@ -86,10 +86,14 @@ async function openQueue(page: Page) {
   const input = page.locator('textarea:visible')
   const rows = page.getByTestId('queue-row')
   const toggle = page.getByTestId('queue-toggle')
-  await expect(add).toBeVisible()
+  const stop = page.getByTestId('turn-stop')
+  await expect(stop).toBeVisible()
+  await expect(add).toHaveCount(0)
   async function enqueue(text: string) {
     await input.fill(text)
+    await expect(stop).toHaveCount(0)
     await add.click()
+    if (!queue.paused) await expect(stop).toBeVisible()
     await expect(rows.filter({hasText: text})).toBeVisible()
   }
   return {add, input, rows, toggle, enqueue, queue, publish, interrupt, direct, steered,
@@ -204,12 +208,12 @@ test('server updates stay in the matching thread while idle chats still send dir
 })
 
 test('long queues keep input and actions reachable on narrow, short and landscape screens', async ({page}) => {
-  const {enqueue, rows, input, toggle, add} = await openQueue(page)
+  const {enqueue, rows, input, toggle} = await openQueue(page)
   for (let i = 0; i < 5; i++) await enqueue(String(i) + 'x'.repeat(80))
   for (const [width,height] of [[320,568],[390,844],[844,390],[390,360]]) {
     await page.setViewportSize({width,height})
     await rows.last().scrollIntoViewIfNeeded()
-    for (const el of [input, toggle, add, rows.last().getByTestId('queue-remove')]) {
+    for (const el of [input, toggle, page.getByTestId('turn-stop'), rows.last().getByTestId('queue-remove')]) {
       await expect(el).toBeInViewport({ratio:0.99})
     }
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
