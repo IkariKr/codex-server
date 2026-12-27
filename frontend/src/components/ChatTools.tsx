@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { EllipsisVertical, Globe, MessageSquarePlus, PanelBottom, Search } from 'lucide-react';
+import { MessageSquarePlus, PanelBottom } from 'lucide-react';
 import { t } from '../i18n';
 
 export function ChatTools() {
@@ -49,22 +49,10 @@ export function ChatTools() {
             <span className="h-1 w-10 rounded-full bg-current opacity-30" />
           </button>
           <div className="overflow-y-auto overscroll-contain px-4 pb-5">
-            <div className="mb-4 flex items-center gap-1 text-slate-400">
-              <label className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full border border-slate-700/70 px-3.5 py-2">
-                <Search size={17} className="shrink-0" />
-                <input disabled aria-label={t('input.url')} placeholder={t('input.url')}
-                  className="min-w-0 flex-1 bg-transparent text-base placeholder:text-current" />
-              </label>
-              <button type="button" disabled aria-label={t('input.moreTools')} className="grid size-10 place-items-center">
-                <EllipsisVertical size={17} />
-              </button>
-            </div>
-            {([[Globe, 'input.browser'], [MessageSquarePlus, 'input.sideChat']] as const).map(([Icon, label]) =>
-              <button key={label} type="button" disabled
-                className="flex min-h-11 w-full items-center gap-3 px-3.5 text-base text-slate-200">
-                <Icon size={18} strokeWidth={1.7} />{t(label)}
-              </button>
-            )}
+            <button type="button" disabled
+              className="flex min-h-11 w-full items-center gap-3 px-3.5 text-base text-slate-200">
+              <MessageSquarePlus size={18} strokeWidth={1.7} />{t('input.sideChat')}
+            </button>
           </div>
         </section>
       </dialog>, document.body)}

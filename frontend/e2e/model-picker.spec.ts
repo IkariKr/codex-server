@@ -551,18 +551,16 @@ test('OLED surfaces use graphite without blue accents',async({page})=>{
   await check()
 })
 
-test('chat tools opens below header and dismisses without leaving chat', async ({ page }) => {
+test('chat tools shows only side chat and dismisses without leaving chat', async ({ page }) => {
   await openApp(page)
   const trigger = page.getByRole('button', { name: '会话工具', exact: true })
   const dialog = page.getByRole('dialog', { name: '会话工具' })
   for (const width of [320, 390, 900]) {
     await page.setViewportSize({ width, height: 720 })
     await trigger.click()
-    await expect(dialog.getByPlaceholder('搜索或输入 URL')).toBeDisabled()
-    for (const name of ['内置浏览器', '支线提问']) {
-      await expect(dialog.getByRole('button', { name })).toBeDisabled()
-    }
-    const header = await page.locator('[data-chat-column] > header').boundingBox()
+    await expect(dialog.getByRole('textbox')).toHaveCount(0)
+    await expect(dialog.getByRole('button')).toHaveCount(2) // handle and Side Chat
+    await expect(dialog.getByRole('button', { name: '支线提问' })).toBeDisabled()
     // Focusing the handle must not scroll the dialog during the slide-in.
     const offsets = await dialog.evaluate(async el => {
       const samples = [el.scrollTop]
@@ -574,6 +572,7 @@ test('chat tools opens below header and dismisses without leaving chat', async (
     })
     expect(Math.max(...offsets)).toBe(0)
     const sheet = await dialog.locator('section').boundingBox()
+    const header = await page.locator('[data-chat-column] > header').boundingBox()
     expect(sheet!.y).toBeCloseTo(header!.y + header!.height, 0)
     expect(sheet!.y + sheet!.height).toBeCloseTo(720, 0)
     if (width === 320) await page.keyboard.press('Escape')
