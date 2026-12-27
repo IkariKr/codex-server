@@ -16,6 +16,7 @@ export class UnauthorizedError extends Error {
 
 export interface Envelope {
   kind:
+    | 'pong'
     | 'status'
     | 'pending_requests'
     | 'rpc_result'
@@ -52,17 +53,57 @@ export class CodexWSClient {
   private connListeners = new Set<ConnectionListener>();
   private reconnectTimer: number | null = null;
   private closedManually = false;
+  private retryDelay = 300;
+  private wake = () => {
+    if (!document.hidden && this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+      this.connect();
+    }
+  };
 
   connect(): void {
     this.closedManually = false;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
+    window.addEventListener('online', this.wake);
+    document.addEventListener('visibilitychange', this.wake);
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${window.location.host}/api/ws`);
     this.ws = ws;
 
+    // A half-open socket can otherwise stay OPEN long after a Wi-Fi handoff.
+    let lastFrame = performance.now();
+    let probing = false;
+    const check = () => {
+      if (document.hidden || ws.readyState !== WebSocket.OPEN) return;
+      if (!probing && performance.now() - lastFrame < 20000) {
+        visibility();
+      } else if (probing) {
+        expire();
+      } else {
+        probing = true;
+        ws.send(JSON.stringify({ kind: 'ping' }));
+        timer = window.setTimeout(check, 12000);
+      }
+    };
+    const visibility = () => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      window.clearTimeout(timer);
+      probing = false;
+      if (!document.hidden) timer = window.setTimeout(check, Math.max(0, 20000 - (performance.now() - lastFrame)));
+    };
+    const expire = () => {
+      ws.close();
+      // The close handshake can itself stall on a dead network.
+      closed();
+    };
+    let timer = window.setTimeout(expire, 12000);
+    document.addEventListener('visibilitychange', visibility);
     ws.onopen = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(expire, 12000);
       for (const fn of this.connListeners) {
         fn(true);
       }
@@ -71,6 +112,10 @@ export class CodexWSClient {
     ws.onmessage = (ev) => {
       try {
         const env = JSON.parse(String(ev.data)) as Envelope;
+        lastFrame = performance.now();
+        if (env.kind === 'status') this.retryDelay = 300;
+        if (probing || env.kind === 'status') visibility();
+        if (env.kind === 'pong') return;
         if (env.kind === 'rpc_result' && typeof env.id === 'number') {
           const entry = this.pending.get(env.id);
           if (entry) {
@@ -106,7 +151,12 @@ export class CodexWSClient {
       }
     };
 
-    ws.onclose = () => {
+    const closed = () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibility);
+      ws.onclose = ws.onmessage = ws.onopen = null;
+      if (this.ws && this.ws !== ws) return;
+      this.ws = null;
       for (const fn of this.connListeners) {
         fn(false);
       }
@@ -125,6 +175,7 @@ export class CodexWSClient {
       }
     };
 
+    ws.onclose = closed;
     ws.onerror = () => {
       // onclose handles reconnect.
     };
@@ -132,6 +183,8 @@ export class CodexWSClient {
 
   disconnect(): void {
     this.closedManually = true;
+    window.removeEventListener('online', this.wake);
+    document.removeEventListener('visibilitychange', this.wake);
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -217,7 +270,8 @@ export class CodexWSClient {
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
-    }, 1500);
+    }, this.retryDelay);
+    this.retryDelay = Math.min(5000, this.retryDelay * 2);
   }
 }
 

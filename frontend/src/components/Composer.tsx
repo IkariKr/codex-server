@@ -37,6 +37,7 @@ interface Props {
   turnId?: string;
   threadId: string | null;
   usage?: ContextUsage | null;
+  offline: boolean;
   disabled: boolean;
   isTurnActive: boolean;
   models: ModelInfo[];
@@ -55,7 +56,7 @@ interface Props {
 
 export function Composer({
   speed, branchRevision, client, threadId, usage, cwd, rpc, messages, turnId,
-  disabled,
+  disabled, offline,
   isTurnActive,
   models,
   selection, modelUsage,
@@ -147,7 +148,9 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const selectedModel = selection.model;
-  const inputDisabled = disabled || Boolean(blockedReason);
+  // Disabling a focused textarea dismisses mobile keyboards, even for one frame.
+  const editorDisabled = disabled || Boolean(blockedReason);
+  const inputDisabled = offline || editorDisabled;
 
   const {prediction, discard} = usePrediction(client, threadId,
     prefs.predictions && !inputDisabled && !sending && !text && !attachments.length && !messages.queue?.items.length);
@@ -433,7 +436,7 @@ export function Composer({
                 data-thread={threadId || undefined}
                 rows={1}
                 value={text}
-                disabled={inputDisabled || sending}
+                disabled={editorDisabled || sending}
                 onChange={(e) => {
                   setText(e.target.value);
                   setCaret(e.target.selectionStart);
@@ -485,6 +488,7 @@ export function Composer({
                   type="button"
                   key="stop"
                   data-testid="turn-stop"
+                  disabled={offline}
                   onClick={onInterrupt}
                   title={t('input.stop')}
                   className="relative flex size-8 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-0.5 bg-rose-500/20 p-2 text-rose-300 hover:bg-rose-500/30"

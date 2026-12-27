@@ -566,6 +566,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			switch req.Kind {
+			case "ping":
+				if err := sendReliable(ctx, outCh, appserver.Envelope{Kind: "pong"}); err != nil {
+					errCh <- err
+					return
+				}
 			case "rpc":
 				select {
 				case rpcSem <- struct{}{}:

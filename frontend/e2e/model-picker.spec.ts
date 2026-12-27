@@ -23,6 +23,7 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
   const config:Record<string,string>={model:'one',model_reasoning_effort:'high'}
   const edits:unknown[]=[]
   let socket: WebSocketRoute
+  let connections=0, probes=0, silent=false
   await page.addInitScript(() => localStorage.setItem('codex-server.last-thread','test'))
   await page.route(/^https?:\/\/[^/]+\/api\//, route => route.fulfill({json:{authEnabled:false, configured:false,projects:[],assignments:{}}}))
   if (branch) await page.route('**/api/git/branch?*', route => {
@@ -33,7 +34,14 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
   await page.routeWebSocket('**/ws/dot', ws => ws.close())
   await page.routeWebSocket('**/api/ws', ws => {
     socket = ws
+    connections++
     ws.onMessage(raw => {
+      if (JSON.parse(raw.toString()).kind === 'ping') {
+        probes++
+        if (!silent) ws.send(JSON.stringify({kind:'pong'}))
+        return
+      }
+      if (silent && connections===1) return
       const {id,method,params} = JSON.parse(raw.toString())
       let result: unknown = {data:[]}
       switch (method) {
@@ -58,7 +66,11 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
   const trigger = page.getByTestId('model-picker-trigger')
   const sheet = page.getByTestId('model-picker-sheet')
   await expect(trigger).toBeVisible()
-  return {trigger,sheet,turns,edits,notify:(method:string,params:unknown)=>socket.send(JSON.stringify({kind:'notification',method,params})),delta:()=>socket.send(JSON.stringify({kind:"notification",method:"item/agentMessage/delta",params:{threadId:"test",turnId:"a",itemId:"b",delta:" resumed"}})),reads:()=>reads, update:(weeklyOnly=false)=>socket.send(JSON.stringify({
+  return {trigger,sheet,turns,edits,
+    connections:()=>connections, probes:()=>probes, mute:()=>{silent=true},
+    disconnect:()=>socket.close(),
+    status:(connected:boolean)=>socket.send(JSON.stringify({kind:'status',status:{connected,epoch:1}})),
+    notify:(method:string,params:unknown)=>socket.send(JSON.stringify({kind:'notification',method,params})),delta:()=>socket.send(JSON.stringify({kind:"notification",method:"item/agentMessage/delta",params:{threadId:"test",turnId:"a",itemId:"b",delta:" resumed"}})),reads:()=>reads, update:(weeklyOnly=false)=>socket.send(JSON.stringify({
     kind:'notification', method:'account/rateLimits/updated',
     params:{rateLimits:{...rateLimits,secondary:weeklyOnly?null:{...rateLimits.secondary,usedPercent:59}}}
   }))}
@@ -436,4 +448,60 @@ test('composer status switches default on, collapse the row and persist', async 
   await page.reload()
   await expect(row).toHaveCount(1)
   await expect(row).toBeHidden()
+})
+
+test('brief socket loss silently resumes without blurring or moving the caret',async({page})=>{
+  const {disconnect,reads}=await openApp(page)
+  const field=page.locator('[data-composer] textarea')
+  await field.fill('正在输入')
+  await field.evaluate((el:HTMLTextAreaElement)=>{
+    el.setSelectionRange(2,2)
+    el.addEventListener('blur',()=>el.dataset.blurred='yes')
+    new MutationObserver(()=>{
+      if(document.body.textContent?.includes('重新连接中')) el.dataset.warned='yes'
+    }).observe(document.body,{childList:true,subtree:true})
+  })
+  const before=reads()
+  await disconnect()
+  await expect.poll(reads).toBeGreaterThan(before)
+  await expect(field).toBeFocused()
+  await expect(field).not.toHaveAttribute('data-blurred','yes')
+  await expect(field).not.toHaveAttribute('data-warned','yes')
+  await page.keyboard.insertText('继续')
+  await expect(field).toHaveValue('正在继续输入')
+})
+
+test('sustained upstream loss warns late, allows editing and never replays sends',async({page})=>{
+  const {status,turns}=await openApp(page)
+  const field=page.locator('[data-composer] textarea')
+  const warning=page.getByText('重新连接中',{exact:true})
+  const send=page.locator('button:has(svg.lucide-send)').first()
+  await field.fill('draft')
+  status(false)
+  await expect(send).toBeDisabled()
+  await expect(warning).toBeHidden()
+  await expect(field).toBeFocused()
+  await field.press('Enter')
+  await page.keyboard.insertText(' edited')
+  await expect(warning).toBeVisible({timeout:8500})
+  await expect(field).toBeFocused()
+  status(true)
+  await expect(warning).toBeHidden()
+  await expect(send).toBeEnabled()
+  await expect(field).toHaveValue('draft edited')
+  expect(turns).toHaveLength(0)
+})
+
+test('idle heartbeat recovers a silent open socket without losing input',async({page})=>{
+  await page.clock.install()
+  const {connections,probes,mute}=await openApp(page)
+  const field=page.locator('[data-composer] textarea')
+  await field.fill('keep me')
+  mute()
+  await page.clock.fastForward(22000)
+  await expect.poll(probes).toBeGreaterThan(0)
+  await page.clock.fastForward(12500)
+  await expect.poll(connections).toBe(2)
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('keep me')
 })

@@ -496,6 +496,7 @@ export function App() {
     const unsub = client.onEnvelope(handleEnvelope);
     const unsubConn = client.onConnectionChange((open) => {
       setWsOpen(open);
+      if (!open) setStatus(prev => ({ ...prev, connected: false }));
       if (!open) wasUpstreamConnectedRef.current = false;
       if (!open && authEnabledRef.current) {
         void refreshAuth();
@@ -751,6 +752,15 @@ export function App() {
   };
 
   const effectiveConnected = wsOpen && status.connected;
+  const [showReconnect, setShowReconnect] = useState(false);
+  useEffect(() => {
+    if (effectiveConnected) {
+      setShowReconnect(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowReconnect(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [effectiveConnected]);
   const messages = useMessageQueue(clientRef.current, effectiveConnected, activeThreadId);
   const lastStarted = messages.queue?.lastStarted;
   useEffect(() => {
@@ -1038,7 +1048,7 @@ export function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {!effectiveConnected && <span className="text-xs text-rose-300">{tr('core.reconnect')}</span>}
+            {!effectiveConnected && showReconnect && <span role="status" className="text-xs text-rose-300">{tr('core.reconnect')}</span>}
             {activeThread && <ThreadMenu key={activeThread.id} thread={activeThread} turns={activeTurns}
               archived={archivedThreads.some(t => t.id === activeThread.id)}
               pinned={pins.includes(activeThread.id)} unread={!!receipts[activeThread.id]?.firstUnread}
@@ -1185,7 +1195,8 @@ export function App() {
             turnId={activeTurn?.id}
             threadId={activeThreadId}
             usage={activeThreadId ? usage[activeThreadId] : null}
-            disabled={!effectiveConnected || !activeThreadId || !!controls.draft}
+            offline={!effectiveConnected}
+            disabled={!activeThreadId || !!controls.draft}
             isTurnActive={isTurnActive}
             models={pickerModels}
             selection={selection} modelUsage={modelUsage}
