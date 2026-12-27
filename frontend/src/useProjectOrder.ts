@@ -10,12 +10,17 @@ function readOrder(): string[] {
   return [];
 }
 
-export function useProjectOrder() {
+export function useProjectOrder(open: boolean, loading: boolean) {
   const [order, setOrder] = useState(readOrder);
   const [drag, setDrag] = useState<{ from: string; to: string }>();
   const ghost = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const blockClick = useRef(false);
+
+  const cancelGesture = useRef<() => void>(() => {});
+  useEffect(() => {
+    cancelGesture.current();
+  }, [open, loading]);
 
   useEffect(() => {
     const root = list.current!;
@@ -64,13 +69,15 @@ export function useProjectOrder() {
     }
     function down(e: PointerEvent) {
       if (!e.isPrimary || e.button !== 0) return;
+      // A removed touch target may never deliver touchend to the list.
+      if (start) finish(false);
       const row = (e.target as Element).closest<HTMLElement>('[data-project]');
       if (!row) return;
       clearTimeout(reset);
       blockClick.current = false;
       start = { dir: row.dataset.project!, x: e.clientX, y: e.clientY };
       timer = window.setTimeout(() => {
-        if (!start) return;
+        if (!start || !root.contains(row)) return finish(false);
         active = blockClick.current = true;
         visible = rows().map(r => r.dataset.project!);
         target = start.dir;
@@ -78,7 +85,7 @@ export function useProjectOrder() {
         setDrag({ from: target, to: target });
         frame = requestAnimationFrame(() => {
           frame = 0;
-          if (!active) return;
+          if (!active || !root.contains(row)) return finish(false);
           paintGhost();
           const slot = row.closest<HTMLElement>('[data-slot]')!;
           root.scrollTop += slot.getBoundingClientRect().top + slot.offsetHeight / 2 - y;
@@ -112,9 +119,13 @@ export function useProjectOrder() {
     root.addEventListener('touchcancel', cancel, { signal });
     window.addEventListener('pointermove', pointer, { signal });
     window.addEventListener('pointerup', up, { signal });
+    cancelGesture.current = cancel;
+    window.addEventListener('pointercancel', cancel, { signal });
+    document.addEventListener('visibilitychange', cancel, { signal });
     window.addEventListener('blur', cancel, { signal });
     return () => {
       controller.abort();
+      blockClick.current = false;
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       clearTimeout(reset);

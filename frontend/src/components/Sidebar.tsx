@@ -193,7 +193,7 @@ export function Sidebar({
 
   const list = showArchived ? archivedThreads : threads;
 
-  const projects = useProjectOrder();
+  const projects = useProjectOrder(open, loading);
   const [prefs,setPrefs] = useState(preferences);
   const [managing,setManaging] = useState(false);
   const [path,setPath] = useState('');
