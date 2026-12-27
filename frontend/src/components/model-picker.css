@@ -33,3 +33,6 @@
 .mp-track:focus-within b{outline:2px solid #7dd3fc}
 @media(max-height:570px){.mp-sheet{display:block;overflow:auto;overscroll-behavior:contain}.mp-list{overflow:visible}}
 @media(prefers-reduced-motion:reduce){.mp-sheet{animation:none}.mp-sheet *{transition:none}}
+.mp-sheet.context-sheet{overflow-y:auto;overscroll-behavior:contain;display:block}
+.context-sheet .model-usage h3{font-size:15px;color:inherit}
+.context-sheet .model-limit{margin:16px 0}

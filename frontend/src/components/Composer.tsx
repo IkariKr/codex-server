@@ -478,7 +478,7 @@ export function Composer({
               <ModelPicker models={models} selection={selection} onChange={onSelectionChange} usage={modelUsage} />
 
               <div className="flex-1" />
-              <ContextMeter key={threadId} usage={usage} />
+              <ContextMeter key={threadId} usage={usage} limits={modelUsage} model={models.find(m => m.model === selectedModel)} />
               {isTurnActive && !hasDraft ? (
                 <button
                   type="button"

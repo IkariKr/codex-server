@@ -66,7 +66,7 @@ export function duration(minutes:number){
   return days ? days+t('picker.day')+' '+h : hours ? h+' '+m : m
 }
 
-export function ModelUsage({usage,model}:{usage:UsageState,model:ModelInfo|undefined}){
+export function ModelUsage({usage,model,heading}:{heading?:string;usage:UsageState,model:ModelInfo|undefined}){
   const [now,tick]=useState(Date.now)
   useEffect(()=>{
     const id=setInterval(()=>tick(Date.now()),60000)
@@ -76,7 +76,7 @@ export function ModelUsage({usage,model}:{usage:UsageState,model:ModelInfo|undef
   const windows=[300,10080].filter(minutes=>
     !usage.data || [pool?.primary,pool?.secondary].some(w=>w?.windowDurationMins===minutes))
   return <section className="model-usage"  aria-label={t('picker.usage')} aria-busy={!usage.data}>
-    <h3>{t('picker.usage')}</h3>
+    <h3 className="truncate">{heading || t('picker.usage')}</h3>
     {!windows.length && <div className="model-limit">{t('picker.unavailable')}</div>}
     {windows.map(minutes=>{
       const quota=getWindow(pool,minutes,now)
