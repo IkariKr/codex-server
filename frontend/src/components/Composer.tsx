@@ -84,7 +84,7 @@ export function Composer({
       column.style.maxHeight = viewport && document.activeElement === el ? viewport.height + 'px' : '';
       const occupied = Array.from(column.children).reduce((sum, child) =>
         child === history ? sum : sum + child.getBoundingClientRect().height, 0);
-      const limit = Math.max(38, Math.floor(column.clientHeight - occupied + el.getBoundingClientRect().height - 32));
+      const limit = Math.max(26, Math.floor(column.clientHeight - occupied + el.getBoundingClientRect().height - 32));
       if (el.style.maxHeight !== limit + 'px') el.style.maxHeight = limit + 'px';
       if (fallbackText !== null) {
         const scroll = el.scrollTop;
@@ -370,7 +370,7 @@ export function Composer({
   }
 
   return (
-    <div data-composer className="px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] sm:px-6">
+    <div data-composer className="px-2 pt-0.5 pb-[max(0.15rem,env(safe-area-inset-bottom))] sm:px-6">
       <div className="mx-auto max-w-3xl space-y-2">
         <MessageQueue state={messages} turnId={turnId} disabled={inputDisabled || sending}
           onEdit={editQueued} onError={setErrorText} />
@@ -387,8 +387,8 @@ export function Composer({
             </button>
           </div>
         )}
-        <div className="rounded-[30px] border border-slate-800/80 bg-[#0d131f] p-1 pb-0">
-          <div className="relative rounded-[24px] border border-slate-700/80 bg-slate-950/90 p-2 shadow-md focus-within:border-sky-500/70">
+        <div className="rounded-[23px] bg-[var(--theme-panel)] p-0.5 pb-0">
+          <div className="relative rounded-[20px] border border-slate-700/45 bg-[color-mix(in_srgb,var(--theme-card)_42%,var(--theme-panel))] px-2 pt-1.5 pb-1 focus-within:border-sky-500/40">
             {visible && options.length > 0 && (
               <div ref={menu} role="listbox" id="quick-actions" aria-label={t('input.suggest')}
                 className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(34dvh,17rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#151d2c] p-1 shadow-xl">
@@ -420,7 +420,7 @@ export function Composer({
                 }}
               />
             )}
-            <div className="relative mx-2 flex min-w-0 mb-1">
+            <div className="relative mx-2 flex min-w-0">
               {suggestion && <button type="button" tabIndex={-1} data-testid="prediction"
                 title={locale === 'en' ? 'Tap or press Tab to use suggestion' : locale === 'zh-TW' ? '點按或按 Tab 採用建議' : '点击或按 Tab 采用建议'}
                 onMouseDown={e=>e.preventDefault()} onClick={acceptPrediction}
@@ -453,7 +453,7 @@ export function Composer({
                 placeholder={
                   suggestion ? '' : blockedReason || (queuing ? t('input.follow') : t('input.message'))
                 }
-                className="composer-field overflow-y-auto overscroll-contain min-w-0 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="composer-field overflow-y-auto overscroll-contain min-w-0 min-h-[26px] flex-1 resize-none bg-transparent py-0.5 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
               />
               <span ref={thumb} aria-hidden="true" className="pointer-events-none absolute -right-2 w-1.5 rounded-full bg-slate-400/40 opacity-0 transition-opacity duration-150" />
             </div>
@@ -504,7 +504,7 @@ export function Composer({
               )}
             </div>
           </div>
-          <div className="flex min-h-10 items-center gap-2 px-3 text-xs text-slate-400">
+          <div className="flex min-h-7 items-center gap-2 px-3 text-xs text-slate-400">
             <div className="min-w-0 flex-1">
               {threadId && <BranchLabel key={threadId} threadId={threadId} revision={branchRevision} />}
             </div>
@@ -515,7 +515,7 @@ export function Composer({
               className={`shrink-0 whitespace-nowrap rounded-lg border px-2 py-1 font-medium transition ${
                 mode === 'plan'
                   ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
-                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                  : 'border-transparent bg-transparent text-slate-400 hover:text-slate-200'
               }`}
             >
               <span className="hidden sm:inline">{t('input.mode')}: </span>{mode === 'plan' ? t('input.plan') : t('input.default')}
