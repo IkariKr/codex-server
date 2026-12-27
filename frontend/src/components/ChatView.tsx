@@ -1,3 +1,4 @@
+import { answeredPlanItems } from '../planMode';
 import { t } from '../i18n.ts';
 import { AgentSummary, AgentContext, type ReadAgent } from './AgentSummary';
 import { isAgent } from '../agents';
@@ -285,10 +286,11 @@ function TurnItems({ turn, controls }: { turn: TurnRecord; controls: EditControl
     }
     return <UserBubble key={item.id} item={item} turn={turn} controls={controls} />;
   };
+  const items = answeredPlanItems(turn.items);
   const work = workItems(turn);
-  if (!work.length) return turn.items.map(render);
+  if (!work.length) return items.map(render);
   const grouped = new Set(work);
-  return turn.items.map(item => {
+  return items.map(item => {
     if (item === work[0]) return <WorkSummary key={turn.id + '-work'} turn={turn} items={work} />;
     return grouped.has(item) ? null : render(item);
   });

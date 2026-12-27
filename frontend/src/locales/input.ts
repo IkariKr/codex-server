@@ -27,6 +27,7 @@ export default {
   'input.type': ['输入回答…', '輸入回答…', 'Type your answer...'],
   'input.hide': ['隐藏内容', '隱藏內容', 'Hide value'],
   'input.show': ['显示内容', '顯示內容', 'Show value'],
+  'input.skipPlanQuestions': ['跳过本组问题，按合理假设继续规划。', '略過本組問題，按合理假設繼續規劃。', 'Skip these questions and continue planning with reasonable assumptions.'],
   'input.skip': ['跳过', '略過', 'Skip'],
   'input.keys': ['数字键 1-9 · Enter · Esc', '數字鍵 1-9 · Enter · Esc', 'Keys 1-9 · Enter · Esc'],
   'input.question': ['第 {n} 题', '第 {n} 題', 'Question {n}'],

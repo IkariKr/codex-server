@@ -58,7 +58,7 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
   const trigger = page.getByTestId('model-picker-trigger')
   const sheet = page.getByTestId('model-picker-sheet')
   await expect(trigger).toBeVisible()
-  return {trigger,sheet,turns,edits,delta:()=>socket.send(JSON.stringify({kind:"notification",method:"item/agentMessage/delta",params:{threadId:"test",turnId:"a",itemId:"b",delta:" resumed"}})),reads:()=>reads, update:(weeklyOnly=false)=>socket.send(JSON.stringify({
+  return {trigger,sheet,turns,edits,notify:(method:string,params:unknown)=>socket.send(JSON.stringify({kind:'notification',method,params})),delta:()=>socket.send(JSON.stringify({kind:"notification",method:"item/agentMessage/delta",params:{threadId:"test",turnId:"a",itemId:"b",delta:" resumed"}})),reads:()=>reads, update:(weeklyOnly=false)=>socket.send(JSON.stringify({
     kind:'notification', method:'account/rateLimits/updated',
     params:{rateLimits:{...rateLimits,secondary:weeklyOnly?null:{...rateLimits.secondary,usedPercent:59}}}
   }))}
@@ -321,4 +321,23 @@ test('branch stays below toolbar, refreshes and clears on thread change', async 
   await expect(label).toHaveText(branch)
   await page.locator('[data-thread-id="other"]:visible').first().click()
   await expect(label).toHaveCount(0)
+})
+
+test('Plan withholds a premature proposal until the user responds', async ({page})=>{
+  const {notify,turns}=await openApp(page)
+  await page.getByRole('button',{name:/默认/}).click()
+  await page.locator('textarea:visible').fill('Plan this')
+  await page.locator('svg.lucide-send').first().click()
+  await expect.poll(()=>turns.length).toBe(1)
+  const question={type:'agentMessage',id:'q',delivery:'async',questions:[{title:'Choose layout?',options:['Compact','Wide']}]}
+  const early={type:'plan',id:'p',text:'Premature proposal'}
+  notify('turn/completed',{threadId:'test',turn:{id:'1',status:'completed',items:[question,early]}})
+  await expect(page.getByText('Choose layout?').first()).toBeVisible()
+  await expect(page.getByText('Premature proposal')).toHaveCount(0)
+  await page.getByText('Compact',{exact:true}).first().click()
+  await page.getByRole('button',{name:/提交/}).click()
+  await expect.poll(()=>turns[1]).toMatchObject({collaborationMode:{mode:'plan',settings:{developer_instructions:null}},input:[{text:'Choose layout?\nCompact'}]})
+  notify('turn/completed',{threadId:'test',turn:{id:'2',status:'completed',items:[{...early,id:'final',text:'Compact proposal'}]}})
+  await expect(page.getByText('Compact proposal').first()).toBeVisible()
+  await expect(page.getByText('Premature proposal')).toHaveCount(0)
 })

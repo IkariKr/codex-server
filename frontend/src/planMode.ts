@@ -2,13 +2,27 @@ import { t } from './i18n.ts';
 import { isAgent } from './agents.ts';
 import type { TurnRecord } from './types';
 
+// Async questions do not suspend a turn. A proposal produced before the
+// response must never become actionable, even after history is reloaded.
+export function answeredPlanItems(items: TurnRecord['items']) {
+  let question = -1;
+  items.forEach((i, index) => {
+    if (i.type === 'agentMessage' && i.delivery === 'async' &&
+        Array.isArray(i.questions) && i.questions.some(q => typeof q?.title === 'string' && q.title.trim())) question = index;
+  });
+  if (question < 0) return items;
+  const reply = items.findIndex((i, index) => index > question && i.type === 'userMessage');
+  return items.filter((i, index) => i.type !== 'plan' || (reply >= 0 && index > reply));
+}
+
 export function completedPlan(turns: TurnRecord[], expected?: string) {
   const turn = turns.at(-1);
   if (!turn || turn.id !== expected || turn.status !== 'completed') return '';
-  return turn.items.filter(i => i.type === 'plan' && i.text?.trim()).at(-1)?.text || '';
+  return answeredPlanItems(turn.items).filter(i => i.type === 'plan' && i.text?.trim()).at(-1)?.text || '';
 }
 
 export function collaboration(mode: 'default' | 'plan', model: string, effort: string) {
+  // App Server fills in the native mode preset only for a null instruction.
   return { mode, settings: { model, reasoning_effort: effort || null, developer_instructions: null } };
 }
 

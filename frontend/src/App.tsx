@@ -1120,7 +1120,7 @@ export function App() {
           turns={activeTurns}
           controls={controls}
           pending={pending.filter(d => d.threadId === activeThreadId).map(d => d.item)}
-          livePlan={activeThreadId ? livePlanByThread[activeThreadId] : undefined}
+          livePlan={!activeUserInputRequests.length && activeThreadId ? livePlanByThread[activeThreadId] : undefined}
         />}
 
         {showPrompt && (
@@ -1161,10 +1161,12 @@ export function App() {
                 return;
               }
               if (!asyncPrompt) return handleApprovalRespond(id, result, epoch);
-              const text = formatAnswers(asyncPrompt.params.questions, result);
+              const planning = mode === 'plan' || (activeThreadId && planTurns[activeThreadId] === asyncPrompt.params.turnId);
+              const text = formatAnswers(asyncPrompt.params.questions, result) ||
+                (planning ? tr('input.skipPlanQuestions') : '');
               if (text) {
                 if (!effectiveConnected || !clientRef.current) throw new Error(tr('core.offline'));
-                await handleSend(text, []);
+                await handleSend(text, [], undefined, planning ? 'plan' : mode);
               }
               setDismissed(prev => new Set(prev).add(asyncPrompt.key));
             }}

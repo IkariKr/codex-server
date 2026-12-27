@@ -32,3 +32,14 @@ test('implementation is a local question scoped to the completed turn', async ()
   assert.equal(request.params.questions[0].options[0].label, implementOption);
   assert.equal(request.params.questions[0].options.length, 2);
 });
+
+test('Plan waits for explicit answers and rejects premature proposals after reload', () => {
+  const question = {type:'agentMessage', delivery:'async', questions:[{title:'Which project?'}]}
+  const reply = {type:'userMessage'}
+  const resolve = (...items) => completedPlan([{...turn, items}], 'r')
+  assert.equal(resolve(question,item), '')
+  assert.equal(resolve(question,item,reply), '')
+  assert.equal(resolve(question,reply,item), item.text)
+  assert.equal(resolve(question,reply,question,item), '')
+  assert.equal(collaboration('plan','test','high').settings.developer_instructions, null)
+})
