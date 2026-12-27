@@ -1,4 +1,10 @@
 export default {
+  'input.tools': ['会话工具', '對話工具', 'Chat tools'],
+  'input.closeTools': ['关闭会话工具', '關閉對話工具', 'Close chat tools'],
+  'input.url': ['搜索或输入 URL', '搜尋或輸入 URL', 'Search or enter URL'],
+  'input.browser': ['内置浏览器', '內建瀏覽器', 'Browser'],
+  'input.sideChat': ['支线提问', '支線提問', 'Side Chat'],
+  'input.moreTools': ['更多选项', '更多選項', 'More options'],
   'input.firstToken': ['首字', '首字', 'First'],
   'input.bodyRate': ['正文', '正文', 'Text'],
   'input.loginFail': ['登录失败', '登入失敗', 'Sign-in failed'],

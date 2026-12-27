@@ -319,3 +319,12 @@ html[data-palette='oled'] {
   & .fv-grip::before { background: #555; }
   & .fv-sheet mark { color: #000; }
 }
+
+html[data-palette] .mp-sheet.chat-tools {
+  height: 100%;
+  max-height: 100%;
+  background: var(--theme-bg);
+  border-color: var(--theme-border);
+  border-radius: 18px 18px 0 0;
+  display: flex;
+}

@@ -36,6 +36,7 @@ import type {
 import { folderLabel } from './utils/markdown';
 
 import { changePin, readPins } from './pins';
+import { ChatTools } from './components/ChatTools';
 import { ThreadMenu } from './components/ThreadMenu';
 
 type Receipt = {revision:string; firstUnread:unknown};
@@ -1096,6 +1097,7 @@ export function App() {
                 <LogOut className="h-4 w-4" />
               </button>
             )}
+            {activeThread && <ChatTools key={"tools-" + activeThread.id} />}
           </div>
         </header>
 
