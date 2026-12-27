@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeThreads } from './src/threadList.ts';
+import { mergeThreads, refreshThreads } from './src/threadList.ts';
 
 const old = { id: 'a', name: '你好', updatedAt: 1 };
 const latest = { ...old, updatedAt: 3 };
@@ -67,3 +67,14 @@ test('project search filters recent and pinned, including hidden matches',()=>{
  assert.deepEqual(view.pinned.map(t=>t.id),['a']);
  assert.deepEqual(view.recent.map(t=>t.id),['c','d','a']);
 });
+
+test('refresh and pagination keep original previews while accepting renames and new activity', () => {
+  const first = {id:'one', preview:'Original', updatedAt:1}
+  const update = {...first, preview:'Submit', updatedAt:2}
+  const [merged] = mergeThreads([first], [update])
+  assert.deepEqual(merged, {...first,updatedAt:2})
+  const [renamed] = refreshThreads([merged,other],[{...update,name:'Project'}])
+  assert.equal(renamed.name,'Project')
+  assert.equal(refreshThreads([renamed],[{...update,name:null}])[0].name,'Project')
+  assert.equal(mergeThreads([{...first,preview:''}],[first])[0].preview,'Original')
+})

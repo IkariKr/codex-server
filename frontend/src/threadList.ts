@@ -1,13 +1,29 @@
 import { t as tr } from './i18n.ts';
 import type { ThreadSummary } from './types';
 
+// List and resume snapshots can disagree on which message is the preview.
+// Keep the first usable preview as fallback, but let explicit titles change.
+export function preserveTitle(previous: ThreadSummary | undefined, next: ThreadSummary) {
+  if (!previous) return next;
+  const preview = previous.preview?.trim() ? previous.preview : next.preview;
+  const name = next.name?.trim() ? next.name : previous.name;
+  if (preview === next.preview && name === next.name) return next;
+  return name === next.name ? { ...next, preview } : { ...next, preview, name };
+}
+
+export function refreshThreads(current: ThreadSummary[], page: ThreadSummary[]) {
+  const previous = new Map(current.map(t => [t.id, t]));
+  return mergeThreads([], page).map(t => preserveTitle(previous.get(t.id), t));
+}
+
 // Edited threads can appear at multiple positions in the upstream listing.
 // Keep the first slot and prefer the newest snapshot, preserving ties on pagination.
 export function mergeThreads(current: ThreadSummary[], page: ThreadSummary[]) {
   const byId = new Map<string, ThreadSummary>();
   for (const thread of [...current, ...page]) {
     const known = byId.get(thread.id);
-    if (!known || thread.updatedAt > known.updatedAt) byId.set(thread.id, thread);
+    if (!known || thread.updatedAt > known.updatedAt) byId.set(thread.id, preserveTitle(known, thread));
+    else if (!known.preview?.trim() && thread.preview?.trim()) byId.set(thread.id, {...known, preview:thread.preview});
   }
   return Array.from(byId.values());
 }

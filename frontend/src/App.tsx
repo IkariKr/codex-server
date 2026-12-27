@@ -8,7 +8,7 @@ import { findLastThread, lastThread, rememberThread } from './startup';
 import { contextUsage, type ContextUsage } from './contextUsage';
 import { hydrateLive, reconcileTurns } from './threadSync';
 import { collaboration, completedPlan, mergeFinalItems, planRequest, implementOption } from './planMode';
-import { mergeThreads, type Catalog } from './threadList';
+import { mergeThreads, preserveTitle, refreshThreads, type Catalog } from './threadList';
 import { assertHistory, messageParts } from './messageEdit';
 import type { Edit, EditControls } from './components/UserBubble';
 import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
@@ -161,7 +161,7 @@ export function App() {
           return true;
         }
         setTurnsByThread((prev) => ({ ...prev, [threadId]: loadedTurns }));
-        setThreads((prev) => prev.map((t) => (t.id === threadId ? { ...t, ...res.thread } : t)));
+        setThreads((prev) => prev.map((t) => (t.id === threadId ? preserveTitle(t, { ...t, ...res.thread }) : t)));
         return true;
       }
     } catch {
@@ -209,10 +209,10 @@ export function App() {
       if (client !== clientRef.current || version !== generation.current) return;
       setReceipts(prev => ({...prev,...activeRes.readStates,...archRes.readStates}));
       if (desktop) setCatalog(desktop);
-      setThreads(mergeThreads([], activeRes?.data || []));
+      setThreads(prev => refreshThreads(prev, activeRes?.data || []));
       setThreadsCursor(activeRes?.nextCursor || null);
       void refreshPins();
-      setArchivedThreads(mergeThreads([], archRes?.data || []));
+      setArchivedThreads(prev => refreshThreads(prev, archRes?.data || []));
       setArchivedCursor(archRes?.nextCursor || null);
 
       const mList = modelsRes?.data || [];
@@ -326,7 +326,7 @@ export function App() {
 
       if (m === 'thread/started' && p.thread) {
         const th = p.thread as ThreadSummary;
-        setThreads((prev) => [th, ...prev.filter((x) => x.id !== th.id)]);
+        setThreads((prev) => [preserveTitle(prev.find(t => t.id === th.id), th), ...prev.filter((x) => x.id !== th.id)]);
         return;
       }
 

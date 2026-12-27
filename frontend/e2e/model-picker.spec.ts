@@ -380,3 +380,17 @@ test('context sheet shows tokens and live quota and dismisses on back', async ({
   await page.keyboard.press('Escape')
   await expect(sheet).toBeHidden()
 })
+
+test('resume events keep thread titles stable and explicit renames still apply', async ({page})=>{
+  const {notify}=await openApp(page)
+  const header=page.locator('[data-chat-column] > header')
+  await expect(header).toContainText('History')
+  notify('thread/started',{thread:{id:'test',preview:'Submit',cwd:'/demo',updatedAt:1800000000,status:{type:'idle'}}})
+  await page.getByRole('button',{name:'打开会话列表'}).click()
+  const row=page.locator('[data-thread-id="test"]').first()
+  await expect(row).toContainText('History')
+  await expect(header).toContainText('History')
+  notify('thread/name/updated',{threadId:'test',threadName:'Renamed'})
+  await expect(row).toContainText('Renamed')
+  await expect(header).toContainText('Renamed')
+})
