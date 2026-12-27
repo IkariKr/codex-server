@@ -30,6 +30,9 @@ function Cloud({mood}:{mood?:Mood}){
 }
 type Profile={name:string,alias:string,photo:string,color:string}
 const defaults:Profile={name:'',alias:'',photo:'',color:'#f0f2ff'}
+function avatarColor({color}:Profile){
+ return color===defaults.color ? "var(--dot-default, #f0f2ff)" : color
+}
 function Face({profile:p,mood}:{profile:Profile,mood?:Mood}){
  return p.photo?<img alt="" className="w-full aspect-square rounded-full object-cover" src={p.photo}/>:<Cloud mood={mood}/>
 }
@@ -90,7 +93,7 @@ function ConnectedDot({onOpenSidebar,onEnter}:EntryProps){
  },[open,d.view,d.connected,d.searching])
  return <>
  <button className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-sm font-medium text-white hover:bg-white/5" onClick={()=>{onEnter?.();setOpen(true)}}>
- <span className="size-6 shrink-0" style={{color:profile.color}}><Face profile={profile}/></span><span className="truncate">{profile.alias.trim()||profile.name||t('dot.title')}</span>{unread&&<span role="status" aria-label={t('dot.unread')} className="size-2 shrink-0 rounded-full bg-sky-400"/>}<ChevronRight className="ml-auto text-slate-500" size={16}/></button>
+ <span className="size-6 shrink-0" style={{color:avatarColor(profile)}}><Face profile={profile}/></span><span className="truncate">{profile.alias.trim()||profile.name||t('dot.title')}</span>{unread&&<span role="status" aria-label={t('dot.unread')} className="size-2 shrink-0 rounded-full bg-sky-400"/>}<ChevronRight className="ml-auto text-slate-500" size={16}/></button>
  {createPortal(<Workspace d={d} profile={profile} save={save} open={open} close={()=>{setOpen(false);onOpenSidebar?.(()=>setOpen(true))}}/>,document.body)}
  </>
 }
@@ -104,7 +107,7 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  const [panel,show]=useState<'tasks'|'browser'|null>(null)
 
  const prefs=usePreferences()
- const {color}=profile
+ const color=avatarColor(profile)
 
  const [menu,toggle]=useState(false)
  const [draft,edit]=useState('')

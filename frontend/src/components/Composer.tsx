@@ -391,8 +391,8 @@ export function Composer({
             </button>
           </div>
         )}
-        <div className="rounded-[23px] bg-[var(--theme-panel)] p-0.5 pb-0">
-          <div className="relative rounded-[20px] border border-slate-700/45 bg-[color-mix(in_srgb,var(--theme-card)_42%,var(--theme-panel))] px-2 pt-1.5 pb-1 focus-within:border-sky-500/40">
+        <div className="composer-shell rounded-[23px] bg-[var(--theme-panel)] p-0.5 pb-0">
+          <div className="composer-card relative rounded-[20px] border border-slate-700/45 bg-[color-mix(in_srgb,var(--theme-card)_42%,var(--theme-panel))] px-2 pt-1.5 pb-1 focus-within:border-sky-500/40">
             {visible && options.length > 0 && (
               <div ref={menu} role="listbox" id="quick-actions" aria-label={t('input.suggest')}
                 className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(34dvh,17rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#151d2c] p-1 shadow-xl">

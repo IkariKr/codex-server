@@ -1,7 +1,7 @@
 export type Palette = { bg: string; fg: string; accent: string }
 export const palettes = {
   codex: { bg: '#0b0f17', fg: '#e2e8f0', accent: '#38bdf8' },
-  oled: { bg: '#000000', fg: '#ffffff', accent: '#a8c7fa' },
+  oled: { bg: '#000000', fg: '#ffffff', accent: '#ffffff' },
   graphite: { bg: '#19191b', fg: '#eeeeef', accent: '#a5bcfc' },
   midnight: { bg: '#09152c', fg: '#dee9ff', accent: '#69a6ff' },
   paper: { bg: '#f8fafc', fg: '#182437', accent: '#0369a1' },

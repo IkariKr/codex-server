@@ -419,3 +419,14 @@ test('dot stays hidden until the personal room is ready',async({page})=>{
   ready=true
   await expect(page.locator('button').first()).toBeVisible()
 })
+
+test('OLED uses neutral EVA avatar and attachment button',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('codex-server.preferences.v1',JSON.stringify({
+    dark:{preset:'oled'},motion:false,
+  })))
+  await openChat(page)
+  await expect(page.getByTestId('dot-avatar').locator('svg')).toHaveCSS('color','rgb(255, 255, 255)')
+  const attachment=page.locator('.dot-room form button').first()
+  await expect(attachment).toHaveCSS('background-color','rgb(255, 255, 255)')
+  await expect(attachment).toHaveCSS('color','rgb(0, 0, 0)')
+})

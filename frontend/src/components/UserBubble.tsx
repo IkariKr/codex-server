@@ -36,7 +36,7 @@ export function UserBubble({ item, turn, controls }: {
   return (
     <div className="group/message flex flex-col items-end">
       <MessageImages images={images} />
-      {(text || labels.length > 0) && <div className="max-w-[88%] rounded-2xl rounded-br-sm border border-sky-500/25 bg-sky-500/15 px-3.5 py-2.5 text-sm text-slate-100 sm:max-w-[78%]">
+      {(text || labels.length > 0) && <div className="user-bubble max-w-[88%] rounded-2xl rounded-br-sm border border-sky-500/25 bg-sky-500/15 px-3.5 py-2.5 text-sm text-slate-100 sm:max-w-[78%]">
         {html && <div className="prose-codex leading-relaxed" dangerouslySetInnerHTML={{ __html: html }} />}
         {labels.map((label, i) => <div key={i} className="break-all text-xs text-sky-300">{label}</div>)}
       </div>}

@@ -239,3 +239,83 @@ html.light {
   --color-rose-300: #9f1239;
   --color-rose-400: #9f1239;
 }
+
+/* Keep the canvas black. Use the same cool graphite surface for input and replies. */
+html[data-palette='oled']:not(.contrast-enhanced) {
+  --theme-panel: #0d0c11;
+  --theme-card: #16151a;
+  --theme-border: #29282d;
+  --theme-muted: #aaa9ae;
+  --color-slate-500: #96959a;
+  --color-slate-300: #eaeaef;
+
+  & [data-chat-column] > header { background-color: #050507; }
+  & .composer-shell { box-shadow: inset 0 0 0 1px #19181d; }
+  & :is(.composer-card, .user-bubble) {
+    background-color: var(--theme-card);
+    border-color: var(--theme-border);
+    box-shadow: inset 0 1px 0 #ffffff0c, 0 4px 12px #0003;
+  }
+  & .composer-card:focus-within { border-color: #48474c; }
+  & .composer-field::placeholder { color: #a1a1a5; }
+  & .prose-codex :not(pre) > code { background: #1c1b20; }
+}
+
+/* OLED chrome only. Keep media, syntax highlighting and status colors intact. */
+html[data-palette='oled'] {
+  --dot-default: #fff;
+  --color-cyan-400: var(--theme-muted);
+  --color-violet-400: var(--theme-muted);
+
+  & ::selection { background: #ddd; color: #000; }
+  & :focus-visible { outline-color: var(--theme-fg); }
+  & ::-webkit-scrollbar-thumb { background: #ffffff38; }
+  & ::-webkit-scrollbar-thumb:hover { background: #ffffff66; }
+  & .pref-sheet::backdrop { background: #0008; }
+  & .mp-overlay:modal { color: var(--theme-fg); }
+  & .mp-overlay::backdrop { background: #000a; }
+
+  & .pref-body input[type='checkbox']:not(:checked) {
+    background: #555;
+  }
+  & .mp-sheet header::before { background: #555; }
+  & :is(.pref-row, .mp-fast)[aria-checked='true'] i::after,
+  & .pref-body input[type='checkbox']:checked::before { background: #111; }
+  & .mp-track::before { background: var(--theme-border); }
+  & .mp-track i { background: #888; }
+  & .mp-track b { box-shadow: 0 0 0 1px #555, 0 1px 4px #000; }
+  & .mp-track:focus-within b { outline-color: #aaa; }
+  & :is(.mp-row:hover, .dot-room small button, .db-loading > div) { color: var(--theme-fg); }
+  & :is(.model-usage, .model-usage h3, .model-limit > span, .model-reset) { color: var(--theme-muted); }
+  & .model-limit-loading { background: var(--theme-border); }
+  & .model-usage circle[stroke='#334155'] { stroke: var(--theme-border); }
+  & .dot-cloud stop:last-child { stop-color: #707070; }
+
+  & .prose-codex pre { border-color: var(--theme-border); }
+  & .prose-codex :not(pre) > code { background: #ffffff20; }
+  & .prose-codex blockquote { border-color: var(--theme-muted); }
+  & .prose-codex input[type='checkbox'] { accent-color: var(--theme-accent); }
+  & .prose-codex a { text-decoration: underline; text-underline-offset: 3px; }
+
+  & :is(.fv-cover, .fv-backdrop, .fv-article :is(h1,h2,h3,h4,h5,h6), .fv-tab b) {
+    color: var(--theme-fg);
+  }
+  & :is(.fv-panel, .fv-sheet, .fv-source > pre) {
+    background: var(--theme-panel);
+    border-color: var(--theme-border);
+  }
+  & :is(.fv-tabs, .fv-toolbar, .fv-search, .fv-status, .fv-source > pre, .fv-panel p) {
+    color: var(--theme-muted);
+    border-color: var(--theme-border);
+  }
+  & .fv-toggle { border-color: var(--theme-border); }
+  & .fv-tab { background: var(--theme-card); }
+  & :is(.fv-tab[aria-selected='true'], .fv-toggle button[aria-pressed='true'], .fv-toast),
+  & .fv-sheet button:not(:disabled):is(:hover, :active) {
+    background: var(--theme-border);
+    color: var(--theme-fg);
+  }
+  & .fv-sheet button:focus-visible { outline-color: var(--theme-fg); }
+  & .fv-grip::before { background: #555; }
+  & .fv-sheet mark { color: #000; }
+}

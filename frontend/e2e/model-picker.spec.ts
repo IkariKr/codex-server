@@ -505,3 +505,48 @@ test('idle heartbeat recovers a silent open socket without losing input',async({
   await expect(field).toBeFocused()
   await expect(field).toHaveValue('keep me')
 })
+
+test('OLED surfaces use graphite without blue accents',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('codex-server.preferences.v1',JSON.stringify({
+    dark:{preset:'oled'},motion:false,
+  })))
+  const {trigger,notify}=await openApp(page,true)
+  notify('item/completed',{threadId:'test',turnId:'a',item:{type:'userMessage',id:'graphite',content:[{type:'text',text:'Test bubble'}]}})
+  await expect(page.locator('.user-bubble')).toHaveCSS('background-color','rgb(22, 21, 26)')
+  const card=page.locator('.composer-card')
+  await expect(card).toHaveCSS('background-color','rgb(22, 21, 26)')
+  await expect(card).toHaveCSS('border-top-color','rgb(41, 40, 45)')
+  const check=async()=> {
+    const blues=await page.evaluate(()=>{
+      const ctx=document.createElement('canvas').getContext('2d')!
+      const found=new Set<string>()
+      for(const el of document.querySelectorAll('body *')){
+        if (!el.getClientRects().length) continue
+        const css=getComputedStyle(el)
+        for(const value of [css.color,css.backgroundColor,css.borderTopWidth==='0px'?'':css.borderTopColor]){
+          if(!value)continue
+          ctx.clearRect(0,0,1,1)
+          ctx.fillStyle=value
+          ctx.fillRect(0,0,1,1)
+          const [r,g,b,a]=ctx.getImageData(0,0,1,1).data
+          if(a>0 && b>r+5 && b>=g) found.add(value+' '+el.tagName+'.'+el.getAttribute('class')?.slice(0,45))
+        }
+      }
+      return [...found]
+    })
+    expect(blues).toEqual([])
+  }
+  await page.getByTestId('composer-status').getByRole('button').click()
+  await check()
+  await trigger.click()
+  await check()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button',{name:'打开会话列表'}).click()
+  await check()
+  await page.getByRole('button',{name:'设置',exact:true}).click()
+  await page.getByRole('button',{name:'常规',exact:true}).click()
+  const track=page.getByRole('switch',{name:'模式切换'}).locator('i')
+  await expect(track).toHaveCSS('background-color','rgb(255, 255, 255)')
+  expect(await track.evaluate(el=>getComputedStyle(el,'::after').backgroundColor)).toBe('rgb(17, 17, 17)')
+  await check()
+})

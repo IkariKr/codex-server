@@ -35,6 +35,8 @@ test('appearance preferences update immediately, persist and reset on a compact 
   await click('纯黑 OLED')
   await expect(page.locator('html')).toHaveAttribute('data-palette', 'oled')
   const color = sheet.getByLabel('强调色')
+  await expect(color).toHaveValue('#ffffff')
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content','#000000')
   await color.fill('#cc22cc')
   await click('浅色')
   await expect(color).toHaveValue('#0369a1')

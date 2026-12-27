@@ -60,6 +60,9 @@ function apply() {
   root.classList.toggle('contrast-enhanced', current.contrast)
   root.classList.toggle('still', !current.motion)
   root.dataset.palette = current[mode]?.preset || 'codex'
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute(
+    'content', root.dataset.palette === 'oled' ? '#000000' : '#0b0f17',
+  )
   root.style.colorScheme = isLight ? 'light' : 'dark'
   root.style.setProperty('--theme-font', fonts[current.family] || fonts.system)
   root.style.fontSize = current.font + 'px'
