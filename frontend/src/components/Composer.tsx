@@ -30,6 +30,7 @@ function useThreadValue<T>(threadId: string | null, initial: T) {
 }
 
 interface Props {
+  speed?: import('../useReplySpeed').ReplySpeed;
   branchRevision: number;
   client: CodexWSClient | null;
   messages: MessageQueueState;
@@ -53,7 +54,7 @@ interface Props {
 }
 
 export function Composer({
-  branchRevision, client, threadId, usage, cwd, rpc, messages, turnId,
+  speed, branchRevision, client, threadId, usage, cwd, rpc, messages, turnId,
   disabled,
   isTurnActive,
   models,
@@ -504,8 +505,8 @@ export function Composer({
               )}
             </div>
           </div>
-          <div className="flex min-h-7 items-center gap-2 px-3 text-xs text-slate-400">
-            <button
+          <div data-testid="composer-status" className="flex min-h-7 items-center gap-2 px-3 text-xs text-slate-400 empty:hidden">
+            {prefs.showMode && <button
               type="button"
               disabled={disabled || !selectedModel || sending}
               onClick={() => onModeChange(mode === 'plan' ? 'default' : 'plan')}
@@ -516,10 +517,12 @@ export function Composer({
               }`}
             >
               <span className="hidden sm:inline">{t('input.mode')}: </span>{mode === 'plan' ? t('input.plan') : t('input.default')}
-            </button>
-            <div className="min-w-0 flex-1">
-              {threadId && <BranchLabel key={threadId} threadId={threadId} revision={branchRevision} />}
-            </div>
+            </button>}
+            {prefs.showBranch && threadId && <BranchLabel key={threadId} threadId={threadId} revision={branchRevision} />}
+            {prefs.showReplySpeed && <span data-testid="reply-speed" className="ml-auto shrink-0 whitespace-nowrap tabular-nums text-[11px] sm:text-xs">
+              {t('input.firstToken')} {speed?.first == null ? '—' : speed.first.toFixed(2) + 's'}
+              {' · '}{t('input.bodyRate')} {speed?.rate == null ? '—' : speed.rate.toFixed(1)} token/s
+            </span>}
           </div>
         </div>
       </div>

@@ -111,7 +111,7 @@ export function GeneralSettings({ client, models, dot }: { client: Client; model
     const a = levels(m).filter((x) => selected.includes(x))
     return a.length === 1 ? a : []
   })
-  const toggle = (key: 'enter' | 'steer' | 'predictions' | 'haptic', name: string, disabled = false) => (
+  const toggle = (key: 'enter' | 'steer' | 'predictions' | 'haptic' | 'showMode' | 'showBranch' | 'showReplySpeed', name: string, disabled = false) => (
     <button
       role="switch"
       className="pref-row"
@@ -152,6 +152,12 @@ export function GeneralSettings({ client, models, dot }: { client: Client; model
           onChange={(e) => updatePrefs({ directory: e.target.value })}
         />
       </label>
+      <h3>{tr('输入框状态栏', '輸入框狀態列', 'Composer status bar')}</h3>
+      <div className="pref-card">
+        {toggle('showMode', tr('模式切换', '模式切換', 'Mode switch'))}
+        {toggle('showBranch', tr('Git 分支', 'Git 分支', 'Git branch'))}
+        {toggle('showReplySpeed', tr('首字耗时与正文速度', '首字耗時與正文速度', 'First token and text speed'))}
+      </div>
       <h3>{tr('智能', '智慧', 'Intelligence')}</h3>
       <div className="pref-card">
         {!!all.length && (

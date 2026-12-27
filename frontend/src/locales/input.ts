@@ -1,4 +1,6 @@
 export default {
+  'input.firstToken': ['首字', '首字', 'First'],
+  'input.bodyRate': ['正文', '正文', 'Text'],
   'input.loginFail': ['登录失败', '登入失敗', 'Sign-in failed'],
   'input.login': ['登录', '登入', 'Sign In'],
   'input.logging': ['登录中…', '登入中…', 'Signing in...'],

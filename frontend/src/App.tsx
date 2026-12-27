@@ -1,3 +1,4 @@
+import { useReplySpeed } from './useReplySpeed';
 import { useMessageQueue, type QueueDraft } from './messageQueue';
 import { SettingsSheet, readDefaults } from './components/SettingsSheet'
 import { preferences, usePreferences } from './preferences'
@@ -54,6 +55,7 @@ export function App() {
     pendingApprovals: 0,
   });
 
+  const { speeds, trackReply } = useReplySpeed();
   const [usage, setUsage] = useState<Record<string, ContextUsage | null>>({});
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [archivedThreads, setArchivedThreads] = useState<ThreadSummary[]>([]);
@@ -295,6 +297,7 @@ export function App() {
       if (env.kind !== 'notification' || !env.method) return;
       const p = (env.params || {}) as Record<string, any>;
       const m = env.method;
+      if (p.threadId) trackReply(m, p);
 
       if (m === 'serverRequest/resolved') {
         const idStr = JSON.stringify(p.requestId);
@@ -1175,6 +1178,7 @@ export function App() {
 
         <div hidden={!activeThreadId} className="shrink-0">
           <Composer
+            speed={activeThreadId ? speeds[activeThreadId] : undefined}
             branchRevision={branchRevision}
             client={clientRef.current}
             messages={messages}
