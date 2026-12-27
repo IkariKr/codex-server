@@ -84,7 +84,7 @@ export function Composer({
       column.style.maxHeight = viewport && document.activeElement === el ? viewport.height + 'px' : '';
       const occupied = Array.from(column.children).reduce((sum, child) =>
         child === history ? sum : sum + child.getBoundingClientRect().height, 0);
-      const limit = Math.max(26, Math.floor(column.clientHeight - occupied + el.getBoundingClientRect().height - 32));
+      const limit = Math.max(34, Math.floor(column.clientHeight - occupied + el.getBoundingClientRect().height - 32));
       if (el.style.maxHeight !== limit + 'px') el.style.maxHeight = limit + 'px';
       if (fallbackText !== null) {
         const scroll = el.scrollTop;
@@ -453,7 +453,7 @@ export function Composer({
                 placeholder={
                   suggestion ? '' : blockedReason || (queuing ? t('input.follow') : t('input.message'))
                 }
-                className="composer-field overflow-y-auto overscroll-contain min-w-0 min-h-[26px] flex-1 resize-none bg-transparent py-0.5 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="composer-field overflow-y-auto overscroll-contain min-w-0 min-h-[34px] flex-1 resize-none bg-transparent py-1.5 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
               />
               <span ref={thumb} aria-hidden="true" className="pointer-events-none absolute -right-2 w-1.5 rounded-full bg-slate-400/40 opacity-0 transition-opacity duration-150" />
             </div>

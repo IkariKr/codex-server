@@ -348,7 +348,8 @@ test('composer expands above keyboard and briefly shows its own scroll thumb', a
   const field = page.locator('textarea:visible')
   const bar = page.locator('[data-composer] textarea + span')
   const card = page.locator('[data-composer]')
-  await expect.poll(()=>card.evaluate(el=>el.offsetHeight)).toBeLessThan(116)
+  await expect.poll(()=>field.evaluate(el=>el.clientHeight)).toBeGreaterThanOrEqual(34)
+  await expect.poll(()=>card.evaluate(el=>el.offsetHeight)).toBeLessThanOrEqual(116)
   await field.fill('Long draft\n'.repeat(120))
   for (const height of [844,460,360,844]) {
     await page.setViewportSize({width:390,height})
