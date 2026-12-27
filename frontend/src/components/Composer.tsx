@@ -505,9 +505,6 @@ export function Composer({
             </div>
           </div>
           <div className="flex min-h-7 items-center gap-2 px-3 text-xs text-slate-400">
-            <div className="min-w-0 flex-1">
-              {threadId && <BranchLabel key={threadId} threadId={threadId} revision={branchRevision} />}
-            </div>
             <button
               type="button"
               disabled={disabled || !selectedModel || sending}
@@ -520,6 +517,9 @@ export function Composer({
             >
               <span className="hidden sm:inline">{t('input.mode')}: </span>{mode === 'plan' ? t('input.plan') : t('input.default')}
             </button>
+            <div className="min-w-0 flex-1">
+              {threadId && <BranchLabel key={threadId} threadId={threadId} revision={branchRevision} />}
+            </div>
           </div>
         </div>
       </div>

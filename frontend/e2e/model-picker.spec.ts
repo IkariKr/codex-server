@@ -306,7 +306,8 @@ test('branch stays below toolbar, refreshes and clears on thread change', async 
     const mode = page.getByRole('button',{name:/默认/})
     await expect(mode).toBeInViewport({ratio:0.99})
     const box = (await label.boundingBox())!
-    expect(box.x+box.width).toBeLessThan((await mode.boundingBox())!.x)
+    const modeBox = (await mode.boundingBox())!
+    expect(box.x).toBeGreaterThan(modeBox.x + modeBox.width)
     expect(box.y).toBeGreaterThan((await trigger.boundingBox())!.y)
     expect((await text.boundingBox())!.height).toBeGreaterThan(38)
     await expect(page.locator('svg.lucide-send').first()).toBeInViewport({ratio:0.99})
