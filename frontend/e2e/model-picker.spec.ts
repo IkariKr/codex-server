@@ -341,3 +341,21 @@ test('Plan withholds a premature proposal until the user responds', async ({page
   await expect(page.getByText('Compact proposal').first()).toBeVisible()
   await expect(page.getByText('Premature proposal')).toHaveCount(0)
 })
+
+test('composer expands above keyboard and briefly shows its own scroll thumb', async ({page})=>{
+  await openApp(page)
+  const field = page.locator('textarea:visible')
+  const bar = page.locator('[data-composer] textarea + span')
+  await field.fill('Long draft\n'.repeat(120))
+  for (const height of [844,460,360,844]) {
+    await page.setViewportSize({width:390,height})
+    await expect.poll(()=>page.locator('[data-chat-history]').evaluate(el=>el.clientHeight)).toBeLessThan(36)
+    await expect(page.locator('[data-composer]')).toBeInViewport({ratio:0.99})
+    await expect.poll(()=>field.evaluate(el=>el.scrollHeight>el.clientHeight)).toBe(true)
+  }
+  await field.evaluate(el=>{el.scrollTop=100})
+  await expect(bar).toHaveCSS('opacity','1')
+  await expect(bar).toHaveCSS('opacity','0')
+  await field.fill('')
+  await expect.poll(()=>field.evaluate(el=>el.clientHeight)).toBeLessThan(44)
+})

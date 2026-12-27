@@ -1001,7 +1001,7 @@ export function App() {
         onForkThread={(id) => void handleForkThread(id)}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div data-chat-column className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between border-b border-slate-800/80 bg-[#0d131f]/90 px-3 py-2.5 sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <button

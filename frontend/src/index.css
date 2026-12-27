@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+.composer-field {
+  field-sizing: content;
+  scrollbar-width: none;
+}
+.composer-field::-webkit-scrollbar { display: none; }
+
 @layer base {
   html, body, #root {
     height: 100dvh;

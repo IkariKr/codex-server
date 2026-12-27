@@ -326,7 +326,7 @@ export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sen
 
   return (
     <AgentContext.Provider value={{threads:agentNames, read:readAgent, render:renderItem, show:(id,target) => setFile({...target,sourceThread:id})}}>
-    <div ref={scrollRef} onClick={event => fileClick(event, setFile)} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+    <div data-chat-history ref={scrollRef} onClick={event => fileClick(event, setFile)} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
       <div className="mx-auto max-w-3xl space-y-5">
         {turns.length === 0 && !pending.length && !controls.draft && (
           <div className="py-16 text-center text-sm text-slate-500">

@@ -70,34 +70,67 @@ export function Composer({
   const prefs = usePreferences()
   const queuing = (isTurnActive && !prefs.steer) || (!isTurnActive && !!messages.queue?.items.length);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  const fallbackText = CSS.supports('field-sizing', 'content') ? null : text;
   useLayoutEffect(() => {
     const el = textarea.current;
-    if (!el) return;
+    const column = el?.closest<HTMLElement>('[data-chat-column]');
+    const history = column?.querySelector<HTMLElement>('[data-chat-history]');
+    if (!el || !column || !history) return;
     const viewport = window.visualViewport;
     const resize = () => {
-      const limit = Math.min(200, Math.floor((viewport?.height ?? window.innerHeight) * 0.3));
-      const scroll = el.scrollTop;
-      el.style.maxHeight = limit + 'px';
-      el.style.height = 'auto';
-      el.style.height = (el.value ? Math.min(el.scrollHeight, limit) : 38) + 'px';
-      el.scrollTop = scroll;
+      // Leave a small strip of history above the card, accounting for the
+      // actual height of the toolbar, attachments, queue and other panels.
+      column.style.maxHeight = viewport && document.activeElement === el ? viewport.height + 'px' : '';
+      const occupied = Array.from(column.children).reduce((sum, child) =>
+        child === history ? sum : sum + child.getBoundingClientRect().height, 0);
+      const limit = Math.max(38, Math.floor(column.clientHeight - occupied + el.getBoundingClientRect().height - 32));
+      if (el.style.maxHeight !== limit + 'px') el.style.maxHeight = limit + 'px';
+      if (fallbackText !== null) {
+        const scroll = el.scrollTop;
+        el.style.height = 'auto';
+        el.style.height = Math.min(limit, el.scrollHeight) + 'px';
+        el.scrollTop = scroll;
+      }
     };
     resize();
-    let width = el.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width) return;
-      width = el.clientWidth;
-      resize();
-    });
+    const observer = new ResizeObserver(resize);
+    observer.observe(column);
+    observer.observe(history);
+    observer.observe(el.closest<HTMLElement>('[data-composer]')!);
     observer.observe(el);
+    el.addEventListener('focus', resize);
+    el.addEventListener('blur', resize);
     viewport?.addEventListener('resize', resize);
-    window.addEventListener('resize', resize);
     return () => {
       observer.disconnect();
+      el.removeEventListener('focus', resize);
+      el.removeEventListener('blur', resize);
       viewport?.removeEventListener('resize', resize);
-      window.removeEventListener('resize', resize);
+      column.style.maxHeight = '';
     };
-  }, [text]);
+  }, [threadId, fallbackText]);
+  useEffect(() => {
+    const el = textarea.current!;
+    const bar = thumb.current!;
+    let timer = 0;
+    function show() {
+      const range = el.scrollHeight - el.clientHeight;
+      if (range <= 0) return;
+      const height = Math.max(18, el.clientHeight ** 2 / el.scrollHeight);
+      bar.style.height = height + 'px';
+      bar.style.top = (el.clientHeight - height) * el.scrollTop / range + 'px';
+      bar.style.opacity = '1';
+      clearTimeout(timer);
+      timer = window.setTimeout(() => { bar.style.opacity = '0'; }, 600);
+    }
+    el.addEventListener('scroll', show);
+    return () => {
+      clearTimeout(timer);
+      bar.style.opacity = '0';
+      el.removeEventListener('scroll', show);
+    };
+  }, [threadId]);
   const [attachments, setAttachments] = useThreadValue<DraftAttachment[]>(threadId, []);
   const previews = useRef(new Set<string>());
   useEffect(() => {
@@ -336,7 +369,7 @@ export function Composer({
   }
 
   return (
-    <div className="px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] sm:px-6">
+    <div data-composer className="px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] sm:px-6">
       <div className="mx-auto max-w-3xl space-y-2">
         <MessageQueue state={messages} turnId={turnId} disabled={inputDisabled || sending}
           onEdit={editQueued} onError={setErrorText} />
@@ -419,9 +452,9 @@ export function Composer({
                 placeholder={
                   suggestion ? '' : blockedReason || (queuing ? t('input.follow') : t('input.message'))
                 }
-                className="overflow-y-auto min-w-0 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="composer-field overflow-y-auto overscroll-contain min-w-0 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:cursor-not-allowed disabled:opacity-60"
               />
-
+              <span ref={thumb} aria-hidden="true" className="pointer-events-none absolute -right-2 w-1.5 rounded-full bg-slate-400/40 opacity-0 transition-opacity duration-150" />
             </div>
             <div className="flex items-center gap-1 text-slate-400">
               <input
@@ -438,7 +471,7 @@ export function Composer({
                 title={t('input.attach')}
                 className="shrink-0 rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-slate-200 disabled:opacity-40"
               >
-                <Paperclip className={`h-4 w-4 ${uploading ? 'animate-pulse text-sky-400' : ''}`} />
+                <Paperclip className={`size-3.5 ${uploading ? 'animate-pulse text-sky-400' : ''}`} />
               </button>
 
               <ModelPicker models={models} selection={selection} onChange={onSelectionChange} usage={modelUsage} />
@@ -449,19 +482,20 @@ export function Composer({
                   type="button"
                   onClick={onInterrupt}
                   title={t('input.stop')}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-rose-500/20 p-2 text-rose-300 hover:bg-rose-500/30"
+                  className="relative flex size-8 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-0.5 bg-rose-500/20 p-2 text-rose-300 hover:bg-rose-500/30"
                 >
-                  <Square className="h-4 w-4 fill-current" />
+                  <Square className="size-3.5 fill-current" />
                 </button>
               )}
 
+              <ContextMeter key={threadId} usage={usage} />
               <button
                 type="button"
                 disabled={inputDisabled || sending || incomplete || (!text.trim() && attachments.length === 0)}
                 onClick={() => void handleSubmit()}
                 data-testid={queuing ? 'queue-add' : undefined}
                 title={queuing ? t('queue.add') : t('input.send')}
-                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sky-500 p-2 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                className="relative flex size-8 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-0.5 bg-sky-500 p-2 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {queuing ? <ListPlus className="h-4 w-4" /> : <Send className="h-4 w-4" />}
               </button>
@@ -483,7 +517,6 @@ export function Composer({
             >
               <span className="hidden sm:inline">{t('input.mode')}: </span>{mode === 'plan' ? t('input.plan') : t('input.default')}
             </button>
-            <ContextMeter key={threadId} usage={usage} />
           </div>
         </div>
       </div>

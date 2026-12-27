@@ -27,8 +27,8 @@ export function ContextMeter({ usage }: { usage?: ContextUsage | null }) {
     <div ref={root} className="relative ml-auto shrink-0">
       <button type="button" aria-label={usage ? t('input.usage', { n: usage.percent }) : t('input.window')}
         aria-expanded={open} onClick={() => setOpen(v => !v)}
-        className="flex size-9 items-center justify-center rounded-full text-slate-300 hover:bg-slate-800 aria-expanded:bg-slate-800">
-        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" strokeWidth="2.6" aria-hidden="true">
+        className="flex size-8 items-center justify-center rounded-full text-slate-300 hover:bg-slate-800 aria-expanded:bg-slate-800">
+        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" strokeWidth="2.6" aria-hidden="true">
           <circle cx="10" cy="10" r="7.5" stroke="currentColor" opacity=".25" />
           {usage && <circle cx="10" cy="10" r="7.5" stroke="currentColor" pathLength="100"
             strokeDasharray={usage.percent + ' 100'} transform="rotate(-90 10 10)" />}
