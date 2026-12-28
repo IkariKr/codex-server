@@ -50,7 +50,7 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
         case 'config/value/write': config[params.keyPath]=params.value; edits.push(params); break
         case 'config/batchWrite': edits.push(params); for(const edit of params.edits) config[edit.keyPath]=edit.value; break
         case 'model/list': result={data:models}; break
-        case 'thread/list': result={data:params.archived ? [] : multi ? [thread,other] : [thread]}; break
+        case 'thread/list': result={data:params.archived || params.attachedToThreadId ? [] : multi ? [thread,other] : [thread]}; break
         case 'thread/resume':
         case 'thread/read': result={thread:params.threadId==='other'?other:thread}; break
         case 'account/rateLimits/read': reads++; result={rateLimits}; break
@@ -559,8 +559,7 @@ test('chat tools shows only side chat and dismisses without leaving chat', async
     await page.setViewportSize({ width, height: 720 })
     await trigger.click()
     await expect(dialog.getByRole('textbox')).toHaveCount(0)
-    await expect(dialog.getByRole('button')).toHaveCount(2) // handle and Side Chat
-    await expect(dialog.getByRole('button', { name: '支线提问' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: '支线提问', exact: true })).toBeEnabled()
     // Focusing the handle must not scroll the dialog during the slide-in.
     const offsets = await dialog.evaluate(async el => {
       const samples = [el.scrollTop]

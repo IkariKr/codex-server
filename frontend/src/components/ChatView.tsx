@@ -58,7 +58,7 @@ interface Props {
   readAgent: ReadAgent;
   threadId: string;
   turns: TurnRecord[];
-  controls: EditControls;
+  controls?: EditControls;
   sendSequence: number;
   pending: ThreadItem[];
   livePlan?: string;
@@ -277,14 +277,14 @@ function WorkSummary({ turn, items }: { turn: TurnRecord; items: ThreadItem[] })
   );
 }
 
-function TurnItems({ turn, controls }: { turn: TurnRecord; controls: EditControls }) {
+function TurnItems({ turn, controls }: { turn: TurnRecord; controls?: EditControls }) {
   const render = (item: ThreadItem) => {
     if (item.type !== 'userMessage') return renderItem(item);
-    const edit = controls.draft;
-    if (edit && edit.item.id === item.id && edit.turns[edit.index].id === turn.id) {
+    const edit = controls?.draft;
+    if (controls && edit && edit.item.id === item.id && edit.turns[edit.index].id === turn.id) {
       return <InlineEdit key={item.id} edit={edit} controls={controls} />;
     }
-    return <UserBubble key={item.id} item={item} turn={turn} controls={controls} />;
+    return <UserBubble key={item.id} item={item} turn={controls ? turn : undefined} controls={controls} />;
   };
   const items = answeredPlanItems(turn.items);
   const work = workItems(turn);
@@ -328,7 +328,7 @@ export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sen
     <AgentContext.Provider value={{threads:agentNames, read:readAgent, render:renderItem, show:(id,target) => setFile({...target,sourceThread:id})}}>
     <div data-chat-history ref={scrollRef} onClick={event => fileClick(event, setFile)} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
       <div className="mx-auto max-w-3xl space-y-5">
-        {turns.length === 0 && !pending.length && !controls.draft && (
+        {turns.length === 0 && !pending.length && !controls?.draft && (
           <div className="py-16 text-center text-sm text-slate-500">
             {t('files.start')}
           </div>
@@ -349,7 +349,7 @@ export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sen
           </div>
         ))}
 
-        {controls.draft && !turns.some(t => t.id === controls.draft!.turns[controls.draft!.index].id) &&
+        {controls?.draft && !turns.some(t => t.id === controls.draft!.turns[controls.draft!.index].id) &&
           <InlineEdit edit={controls.draft} controls={controls} />}
 
         {pending.map(item => (

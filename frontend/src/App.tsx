@@ -330,6 +330,7 @@ export function App() {
 
       if (m === 'thread/started' && p.thread) {
         const th = p.thread as ThreadSummary;
+        if (th.attachedToThreadId) return;
         setThreads((prev) => [preserveTitle(prev.find(t => t.id === th.id), th), ...prev.filter((x) => x.id !== th.id)]);
         return;
       }
@@ -971,6 +972,13 @@ export function App() {
   const composerBlockedReason =
     !asyncPrompt && showPrompt ? tr('core.answer') : undefined;
 
+  const readAgent = async (threadId: string) => {
+    const client = clientRef.current;
+    if (!client) throw new Error(tr('core.offline'));
+    const result = await client.rpc<{thread: ThreadSummary}>('thread/read', {threadId, includeTurns:true});
+    return result.thread;
+  };
+
   if (authState === 'loading') {
     return (
       <div className="flex h-full items-center justify-center text-sm text-slate-400">
@@ -1077,7 +1085,14 @@ export function App() {
               remove={async () => {
                 const threadId = activeThread.id;
                 if (!clientRef.current) throw new Error(tr('core.offline'));
-                await clientRef.current.rpc('thread/delete',{threadId});
+                try {
+                  await clientRef.current.rpc('thread/delete',{threadId});
+                } catch (err) {
+                  if (err instanceof Error && /attached thread|side chat/i.test(err.message)) {
+                    throw new Error(tr('input.sideDeleteFirst'));
+                  }
+                  throw err;
+                }
                 setThreads(prev => prev.filter(t => t.id !== threadId));
                 setArchivedThreads(prev => prev.filter(t => t.id !== threadId));
                 setPins(prev => prev.filter(id => id !== threadId));
@@ -1097,7 +1112,13 @@ export function App() {
                 <LogOut className="h-4 w-4" />
               </button>
             )}
-            {activeThread && <ChatTools key={"tools-" + activeThread.id} />}
+            {activeThread && !activeThread.attachedToThreadId && <ChatTools
+              key={'tools-' + activeThread.id}
+              parent={activeThread} client={clientRef.current} connected={effectiveConnected}
+              mainRunning={isTurnActive || activeThread.status?.type === 'active'}
+              models={pickerModels} initialSelection={selection} usage={modelUsage} readAgent={readAgent}
+              timelines={turnsByThread} setTimelines={setTurnsByThread}
+            />}
           </div>
         </header>
 
@@ -1123,12 +1144,7 @@ export function App() {
           </main>
         ) : <ChatView
           agentNames={threads}
-          readAgent={async threadId => {
-            const client = clientRef.current;
-            if (!client) throw new Error(tr('core.offline'));
-            const result = await client.rpc<{thread: ThreadSummary}>('thread/read', {threadId, includeTurns:true});
-            return result.thread;
-          }}
+          readAgent={readAgent}
           key={activeThreadId}
           threadId={activeThreadId}
           sendSequence={sent.threadId === activeThreadId ? sent.sequence : 0}

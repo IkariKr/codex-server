@@ -1,0 +1,165 @@
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test'
+import type { ThreadSummary, TurnRecord } from '../src/types'
+
+const readOnly = { sandbox: 'read-only', approvalPolicy: 'never', excludeTurns: true }
+
+async function openSideChat(page: Page, sandbox = 'readOnly') {
+  const parent: ThreadSummary = {
+    id: 'main', preview: 'Main', cwd: '/demo', createdAt: 1700000000, updatedAt: 1700000000,
+    status: { type: 'active' }, turns: [{ id: 'a', status: 'inProgress',
+      items: [{ type: 'agentMessage', id: 'b', text: '主线内容' }] }],
+  }
+  const child: ThreadSummary = {
+    ...parent, id: 'side', attachedToThreadId: parent.id, historyMode: 'paginated',
+    status: { type: 'idle' }, turns: [],
+  }
+  const history: TurnRecord[] = []
+  const requests: { method: string, params: Record<string, unknown> }[] = []
+  const calls = (name: string) => requests.filter(r => r.method === name).map(r => r.params)
+  let socket: WebSocketRoute
+  let exists = false
+  function notify(method: string, params: unknown) {
+    socket.send(JSON.stringify({ kind: 'notification', method, params }))
+  }
+  function finish(status: 'completed' | 'interrupted') {
+    const turn = history.at(-1)!
+    turn.status = status
+    child.status = { type: 'idle' }
+    notify('turn/completed', { threadId: child.id, turn })
+  }
+  await page.addInitScript(() => localStorage.setItem('codex-server.last-thread', 'main'))
+  await page.route(/^https?:\/\/[^/]+\/api\//, route => route.fulfill({
+    json: { authEnabled: false, configured: false, projects: [], assignments: {} },
+  }))
+  await page.routeWebSocket('**/ws/dot', ws => ws.close())
+  await page.routeWebSocket('**/api/ws', ws => {
+    socket = ws
+    ws.onMessage(raw => {
+      const { kind, id, method, params } = JSON.parse(raw.toString())
+      if (kind === 'ping') return ws.send(JSON.stringify({ kind: 'pong' }))
+      requests.push({ method, params })
+      let result: unknown = { data: [] }
+      switch (method) {
+        case 'model/list':
+          result = { data: [{ id: 'one', model: 'one', displayName: 'One', isDefault: true,
+            defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }] }] }
+          break
+        case 'config/read': result = { config: { model: 'one', mcp_servers: { fixture: {} } }, origins: {} }; break
+        case 'thread/list':
+          result = { data: params.attachedToThreadId ? (exists ? [child] : []) : params.archived ? [] : [parent] }
+          break
+        case 'thread/fork':
+          exists = true
+          notify('thread/started', { thread: child })
+          result = { thread: child, sandbox: { type: sandbox }, approvalPolicy: 'never' }
+          break
+        case 'thread/read':
+        case 'thread/resume':
+          result = params.threadId === child.id
+            ? { thread: child, sandbox: { type: sandbox }, approvalPolicy: 'never' }
+            : { thread: parent }
+          break
+        case 'thread/name/set': child.name = params.name; break
+        case 'thread/turns/list':
+          result = { data: params.threadId === child.id ? [...history].reverse() : parent.turns, nextCursor: null }
+          break
+        case 'turn/start': {
+          const turn: TurnRecord = { id: 's' + history.length, status: 'inProgress', items: [] }
+          history.push(turn)
+          child.status = { type: 'active' }
+          notify('turn/started', { threadId: child.id, turn })
+          turn.items.push({ type: 'userMessage', id: 'u' + turn.id, content: params.input },
+            { type: 'agentMessage', id: 'r' + turn.id, text: '' })
+          for (const item of turn.items) notify('item/started', { threadId: child.id, turnId: turn.id, item })
+          result = { turn }
+          break
+        }
+        case 'turn/interrupt': finish('interrupted'); break
+        case 'thread/delete':
+          exists = false
+          notify('thread/deleted', { threadId: child.id })
+          break
+      }
+      ws.send(JSON.stringify({ kind: 'rpc_result', id, result }))
+    })
+    ws.send(JSON.stringify({ kind: 'status', status: { connected: true, epoch: 1 } }))
+  })
+  await page.goto('/')
+  const draft = page.locator('[data-composer] textarea')
+  await expect(page.getByTestId('turn-stop')).toBeVisible()
+  await draft.fill('保留主线草稿')
+  const dialog = page.getByRole('dialog', { name: '会话工具' })
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  await page.getByRole('button', { name: '会话工具', exact: true }).click()
+  await button('支线提问').click()
+  const field = dialog.getByRole('textbox', { name: '支线提问' })
+  async function send(text: string) {
+    await field.fill(text)
+    await button('发送支线提问').click()
+  }
+  return { calls, dialog, button, draft, send, notify, history, finish, disconnect: () => socket.close() }
+}
+
+test('side chat streams independently of the active main task and supports follow-up, interrupt and delete', async ({ page }) => {
+  const { calls, dialog, button, draft, send, notify, history, finish } = await openSideChat(page)
+  await expect(dialog).toContainText('主任务运行中')
+  await send('解释这个函数')
+  await expect(button('停止支线提问')).toBeVisible()
+  expect(calls('thread/list')).toContainEqual(expect.objectContaining({ attachedToThreadId: 'main' }))
+  expect(calls('thread/fork')[0].config).toMatchObject({ 'mcp_servers.fixture.enabled': false, 'agents.max_depth': 0 })
+  expect(calls('thread/fork')).toEqual([expect.objectContaining({ ...readOnly, threadId: 'main', attachToSource: true })])
+  notify('item/agentMessage/delta', { threadId: 'main', turnId: 'a', itemId: 'b', delta: '主线增量' })
+  notify('item/agentMessage/delta', { threadId: 'side', turnId: 's0', itemId: 'rs0', delta: '支线增量' })
+  const main = page.locator('[data-chat-column]')
+  await expect(dialog).toContainText('支线增量')
+  await expect(dialog).not.toContainText('主线增量')
+  await expect(main).toContainText('主线增量')
+  await expect(main).not.toContainText('支线增量')
+  await expect(page.locator('[data-thread-id="side"]')).toHaveCount(0)
+  history[0].items[1].text = '支线增量'
+  finish('completed')
+  await expect(button('停止支线提问')).toBeHidden()
+  await button('返回支线列表').click()
+  await button('解释这个函数').click()
+  await expect(dialog).toContainText('支线增量')
+  await send('再解释一下')
+  await button('停止支线提问').click()
+  await expect.poll(() => calls('turn/interrupt')).toEqual([expect.objectContaining({ threadId: 'side', turnId: 's1' })])
+  expect(calls('thread/fork')).toHaveLength(1)
+  expect(calls('turn/start')).toHaveLength(2)
+  for (const call of calls('turn/start')) {
+    expect(call).toMatchObject({ threadId: 'side', sandboxPolicy: { type: 'readOnly', networkAccess: false }, approvalPolicy: 'never' })
+  }
+  await button('返回支线列表').click()
+  await button('删除支线提问').click()
+  await button('删除').click()
+  await expect.poll(() => calls('thread/delete')).toEqual([expect.objectContaining({ threadId: 'side' })])
+  await button('关闭会话工具').click()
+  await expect(draft).toHaveValue('保留主线草稿')
+  await draft.clear()
+  await expect(page.getByTestId('turn-stop')).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('codex-server.last-thread'))).toBe('main')
+})
+
+test('side chat reconnects read-only and recovers missed output without resending', async ({ page }) => {
+  const { calls, send, button, dialog, disconnect, history } = await openSideChat(page)
+  await send('分析现状')
+  await expect(button('停止支线提问')).toBeVisible()
+  history[0].items[1].text = '断线期间新增的输出'
+  await disconnect()
+  await expect(dialog).toContainText('断线期间新增的输出')
+  expect(calls('thread/resume')).toContainEqual(expect.objectContaining({ threadId: 'side', ...readOnly }))
+  expect(calls('thread/turns/list')).toContainEqual(expect.objectContaining({
+    threadId: 'side', itemsView: 'full', sortDirection: 'desc',
+  }))
+  expect(calls('turn/start')).toHaveLength(1)
+  await expect(button('停止支线提问')).toBeVisible()
+})
+
+test('side chat refuses to send when the server returns a writable sandbox', async ({ page }) => {
+  const { calls, send, dialog } = await openSideChat(page, 'dangerFullAccess')
+  await send('权限检查')
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  expect(calls('thread/fork')).toHaveLength(1)
+  expect(calls('turn/start')).toHaveLength(0)
+})

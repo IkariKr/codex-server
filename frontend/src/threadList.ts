@@ -21,6 +21,7 @@ export function refreshThreads(current: ThreadSummary[], page: ThreadSummary[]) 
 export function mergeThreads(current: ThreadSummary[], page: ThreadSummary[]) {
   const byId = new Map<string, ThreadSummary>();
   for (const thread of [...current, ...page]) {
+    if (thread.attachedToThreadId) continue;
     const known = byId.get(thread.id);
     if (!known || thread.updatedAt > known.updatedAt) byId.set(thread.id, preserveTitle(known, thread));
     else if (!known.preview?.trim() && thread.preview?.trim()) byId.set(thread.id, {...known, preview:thread.preview});

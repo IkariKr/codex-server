@@ -7,6 +7,8 @@ export type ThreadStatus =
   | { type: 'systemError' };
 
 export interface ThreadSummary {
+  attachedToThreadId?: string | null;
+  historyMode?: 'legacy' | 'paginated';
   section?: { id: string; name: string } | null;
   agentNickname?: string | null;
   id: string;
