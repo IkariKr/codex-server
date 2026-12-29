@@ -183,8 +183,11 @@ html .prose-codex .md-wrapped pre { white-space: pre-wrap; overflow-wrap: anywhe
 .md-snippet code :is(.hljs-comment,.hljs-quote) { color: var(--syntax-comment); font-style: italic; }
 
 html .prose-codex .md-preview.md-clipped {
-  overflow: clip;
-  mask-image: linear-gradient(black 82%, transparent);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+html .prose-codex .md-preview.md-clipped:not(.md-at-end) {
+  mask-image: linear-gradient(black 88%, transparent);
 }
 .prose-codex .md-expand:not([hidden]) {
   display: flex; align-items: center; justify-content: center; gap: .65em;

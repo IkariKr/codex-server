@@ -82,6 +82,10 @@ export function useCodePreview(html: string) {
       pre.before(preview)
       preview.append(pre)
       block.append(toggle)
+      function updateFade() {
+        preview.classList.toggle('md-at-end', preview.scrollTop + preview.clientHeight >= preview.scrollHeight - 1)
+      }
+      preview.onscroll = updateFade
       function update() {
         const style = getComputedStyle(pre)
         const limit = Math.round(parseFloat(style.lineHeight) * 12 + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom))
@@ -89,6 +93,7 @@ export function useCodePreview(html: string) {
         preview.style.maxHeight = tall && !expanded.current.has(index) ? limit + 'px' : ''
         const open = expanded.current.has(index)
         preview.classList.toggle('md-clipped', tall && !open)
+        if (tall && !open) updateFade()
         toggle.hidden = !tall
         toggle.setAttribute('aria-expanded', String(open))
         toggle.textContent = t(open ? 'core.collapseCode' : 'core.expandCode')
