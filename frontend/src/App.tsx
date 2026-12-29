@@ -115,6 +115,7 @@ export function App() {
   const [sent, setSent] = useState({ threadId: '', sequence: 0 });
   const archivedRef = useRef(archivedThreads);
   archivedRef.current = archivedThreads;
+  const [historyStatus, setHistoryStatus] = useState<Record<string, 'loading' | 'error'>>({});
   const historyReads = useRef(new Map<string, { changed: boolean }>());
   const clientRef = useRef<CodexWSClient | null>(null);
   const activeThreadRef = useRef<string | null>(null);
@@ -147,8 +148,10 @@ export function App() {
 
   const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string, subscribe = false) => {
     const token = { changed: false };
+    let loaded = false;
     try {
       historyReads.current.set(threadId, token);
+      setHistoryStatus(prev => ({ ...prev, [threadId]: 'loading' }));
       // Resume joins the app-server event stream. The Hub is shared by
       // multiple phones, so a tab must never unsubscribe another viewer.
       const read = () => client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: true });
@@ -158,6 +161,7 @@ export function App() {
         : await read();
       if (historyReads.current.get(threadId) !== token || client !== clientRef.current) return;
       if (res?.thread?.id === threadId) {
+        loaded = true;
         const loadedTurns = res.thread.turns || [];
         if (token.changed) {
           // Keep live items, but still hydrate older history on first open.
@@ -171,9 +175,17 @@ export function App() {
         return true;
       }
     } catch {
-      // Ignore transient read errors.
+      // The active reader below exposes a retry for missing history.
     } finally {
-      if (historyReads.current.get(threadId) === token) historyReads.current.delete(threadId);
+      if (historyReads.current.get(threadId) === token) {
+        historyReads.current.delete(threadId);
+        setHistoryStatus(prev => {
+          if (!loaded) return { ...prev, [threadId]: 'error' };
+          const next = { ...prev };
+          delete next[threadId];
+          return next;
+        });
+      }
     }
   }, []);
 
@@ -561,7 +573,7 @@ export function App() {
     setLanding('ready');
     setActiveThreadId(threadId);
     if (clientRef.current) {
-      if (activeThreadRef.current !== threadId || !turnsByThread[threadId]) {
+      if (activeThreadRef.current !== threadId || !turnsByThread[threadId] || historyStatus[threadId] === 'error') {
         await loadThreadHistory(clientRef.current, threadId, true);
       }
       if (receipts[threadId]?.firstUnread) void markThread(threadId,false).catch(console.warn);
@@ -1162,6 +1174,11 @@ export function App() {
           threadId={activeThreadId}
           sendSequence={sent.threadId === activeThreadId ? sent.sequence : 0}
           turns={activeTurns}
+          historyNotice={historyStatus[activeThreadId] === 'error'
+            ? <button onClick={() => void handleSelectThread(activeThreadId)}>{tr('core.retryLoad')}</button>
+            : historyStatus[activeThreadId] === 'loading' || !timeline
+              ? <span role="status" className="animate-pulse">{tr('core.loading')}</span>
+              : undefined}
           controls={controls}
           pending={pending.filter(d => d.threadId === activeThreadId).map(d => d.item)}
           livePlan={!activeUserInputRequests.length && activeThreadId ? livePlanByThread[activeThreadId] : undefined}

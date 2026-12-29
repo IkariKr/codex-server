@@ -5,7 +5,7 @@ function model(model: string, displayName: string, efforts: string[]) {
     supportedReasoningEfforts: efforts.map(reasoningEffort => ({ reasoningEffort })) }
 }
 
-async function openApp(page: Page, long = false, multi = false, branch?: () => string) {
+async function openApp(page: Page, long = false, multi = false, branch?: () => string, historyGate?: Promise<void>) {
   const models = [
     { ...model('one', 'Model with a very long display name for mobile screens', ['low','medium','high']), isDefault: true },
     { ...model('two', 'Fast model', ['low','medium','high','xhigh']), additionalSpeedTiers:['fast'], serviceTiers:[{id:'priority',name:'Fast'}] },
@@ -35,7 +35,7 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
   await page.routeWebSocket('**/api/ws', ws => {
     socket = ws
     connections++
-    ws.onMessage(raw => {
+    ws.onMessage(async raw => {
       if (JSON.parse(raw.toString()).kind === 'ping') {
         probes++
         if (!silent) ws.send(JSON.stringify({kind:'pong'}))
@@ -52,7 +52,9 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
         case 'model/list': result={data:models}; break
         case 'thread/list': result={data:params.archived || params.attachedToThreadId ? [] : multi ? [thread,other] : [thread]}; break
         case 'thread/resume':
-        case 'thread/read': result={thread:params.threadId==='other'?other:thread}; break
+        case 'thread/read':
+          if (params.threadId === 'other' && historyGate) await historyGate
+          result={thread:params.threadId==='other'?other:thread}; break
         case 'account/rateLimits/read': reads++; result={rateLimits}; break
         case 'turn/start':
           turns.push(params)
@@ -580,4 +582,17 @@ test('chat tools shows only side chat and dismisses without leaving chat', async
     await expect(dialog).toBeHidden()
     await expect(trigger).toBeVisible()
   }
+})
+
+test('opening a thread waits for history before showing the first-message hint', async ({page}) => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await openApp(page, false, true, undefined, gate)
+  await page.getByRole('button',{name:'打开会话列表'}).click()
+  await page.locator('[data-thread-id="other"]:visible').first().click()
+  const history = page.locator('[data-chat-history]')
+  await expect(history).toContainText('正在加载会话')
+  await expect(history).not.toContainText('发送第一条消息')
+  release()
+  await expect(history).toContainText('发送第一条消息')
 })

@@ -60,6 +60,7 @@ interface Props {
   threadId: string;
   turns: TurnRecord[];
   controls?: EditControls;
+  historyNotice?: ReactNode;
   sendSequence: number;
   pending: ThreadItem[];
   quote?: Omit<React.ComponentProps<typeof SelectionActions>, 'container'>;
@@ -298,7 +299,7 @@ function TurnItems({ turn, controls }: { turn: TurnRecord; controls?: EditContro
   });
 }
 
-export function ChatView({ quote, agentNames, readAgent, threadId, turns, livePlan, sendSequence, pending, controls }: Props) {
+export function ChatView({ historyNotice, quote, agentNames, readAgent, threadId, turns, livePlan, sendSequence, pending, controls }: Props) {
   const [file, setFile] = useState<(FileTarget & { sourceThread?: string }) | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickBottomRef = useRef(true);
@@ -333,7 +334,7 @@ export function ChatView({ quote, agentNames, readAgent, threadId, turns, livePl
       <div className="mx-auto max-w-3xl space-y-5">
         {turns.length === 0 && !pending.length && !controls?.draft && (
           <div className="py-16 text-center text-sm text-slate-500">
-            {t('files.start')}
+            {historyNotice ?? t('files.start')}
           </div>
         )}
 
