@@ -1,3 +1,5 @@
+import { QuotePreview, withQuotes } from './QuotePreview';
+import type { QuoteAction } from './SelectionActions';
 import { BranchLabel } from './BranchLabel';
 import { usePrediction } from './usePrediction'
 import type { CodexWSClient } from '../api/client'
@@ -14,7 +16,7 @@ import { Box, Target, ListChecks, Shrink } from 'lucide-react';
 import { ContextMeter } from './ContextMeter';
 import type { ContextUsage } from '../contextUsage';
 import { AttachmentStrip, type DraftAttachment } from './AttachmentStrip';
-import { useLayoutEffect, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useImperativeHandle, useLayoutEffect, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ListPlus, Paperclip, Send, Square, X } from 'lucide-react';
 import type { ModelInfo, UploadedAttachment } from '../types';
 import { uploadAttachment, UnauthorizedError } from '../api/client';
@@ -30,6 +32,7 @@ function useThreadValue<T>(threadId: string | null, initial: T) {
 }
 
 interface Props {
+  quoteRef?: React.Ref<QuoteAction>;
   speed?: import('../useReplySpeed').ReplySpeed;
   branchRevision: number;
   client: CodexWSClient | null;
@@ -55,6 +58,7 @@ interface Props {
 }
 
 export function Composer({
+  quoteRef,
   speed, branchRevision, client, threadId, usage, cwd, rpc, messages, turnId,
   disabled, offline,
   isTurnActive,
@@ -68,6 +72,7 @@ export function Composer({
   onInterrupt,
   onUnauthorized,
 }: Props) {
+  const [quotes, setQuotes] = useThreadValue<string[]>(threadId, []);
   const [text, setText] = useThreadValue(threadId, '');
   const prefs = usePreferences()
   const queuing = (isTurnActive && !prefs.steer) || (!isTurnActive && !!messages.queue?.items.length);
@@ -140,7 +145,7 @@ export function Composer({
     return () => urls.forEach(url => URL.revokeObjectURL(url));
   }, []);
   const uploading = attachments.some(item => !item.uploaded && !item.error);
-  const hasDraft = !!text.trim() || attachments.length > 0;
+  const hasDraft = quotes.length > 0 || !!text.trim() || attachments.length > 0;
   const incomplete = attachments.some(item => !item.uploaded);
   const [sending, setSending] = useThreadValue(threadId, false);
   const [errorText, setErrorText] = useThreadValue<string | null>(threadId, null);
@@ -154,7 +159,7 @@ export function Composer({
 
   const {prediction, discard} = usePrediction(client, threadId,
     prefs.predictions && !inputDisabled && !sending && !text && !attachments.length && !messages.queue?.items.length);
-  const suggestion = !isTurnActive && prediction;
+  const suggestion = !quotes.length && !isTurnActive && prediction;
   const [caret, setCaret] = useState(0);
   const [dismissed, dismiss] = useState(false);
   const [index, highlight] = useState(0);
@@ -203,6 +208,14 @@ export function Composer({
     }
   });
 
+  useImperativeHandle(quoteRef, () => (selected: string) => {
+    setQuotes(prev => [...prev, selected]);
+    setCaret(text.length);
+    dismiss(true);
+    pendingCaret.current = {threadId, pos: text.length};
+    textarea.current?.focus({ preventScroll: true });
+  });
+
   function selectOption(option: Choice) {
     if (!token) return;
     const skill = option.skill;
@@ -226,7 +239,7 @@ export function Composer({
 
   const lastEnqueue = useRef<{draft: string; id: string} | undefined>(undefined);
   async function editQueued({id, draft}: QueueItem) {
-    if (text || attachments.length) throw new Error(t('queue.draft'));
+    if (quotes.length || text || attachments.length) throw new Error(t('queue.draft'));
     if (inputDisabled || sending) return;
     const field = textarea.current;
     setSending(true);
@@ -253,8 +266,8 @@ export function Composer({
 
   const handleSubmit = async () => {
     const trimmed = text.trim();
-    if ((!trimmed && attachments.length === 0) || inputDisabled || sending || incomplete) return;
-    const command = parseCommand(trimmed);
+    if ((!quotes.length && !trimmed && attachments.length === 0) || inputDisabled || sending || incomplete) return;
+    const command = quotes.length ? null : parseCommand(trimmed);
     if (command && command.key !== 'plan' && command.key !== 'skills' && queuing) return setErrorText(t('input.wait'));
     if (command?.key === 'skills') {
       setText('@' + command.arg); setCaret(command.arg.length + 1); dismiss(false); textarea.current?.focus(); return;
@@ -269,6 +282,7 @@ export function Composer({
     setSending(true);
     setText('');
     setErrorText(null);
+    setQuotes([]);
     const currentAttachments = attachments;
     try {
       if (command?.key === 'compact') {
@@ -282,9 +296,9 @@ export function Composer({
         setNotice(goal ? t('input.goalNow', { goal: goal.objective }) : t('input.noGoal'));
         return;
       }
-      const body = command?.arg || trimmed;
+      const body = withQuotes(quotes, command?.arg || trimmed);
       const files = currentAttachments.map(item => item.uploaded!);
-      const skills = referencedSkills(body, chosen);
+      const skills = referencedSkills(command?.arg || trimmed, chosen);
       const plan = command?.key === 'plan';
       let enqueueId: string | undefined;
       if (queuing) {
@@ -301,7 +315,9 @@ export function Composer({
       currentAttachments.forEach(releasePreview);
       setAttachments([]);
     } catch (err) {
-      setText(text);
+      // Keep any selection added while the send was awaiting acknowledgement.
+      setQuotes(next => [...quotes, ...next]);
+      setText(next => next ? text + '\n' + next : text);
       setErrorText(err instanceof Error ? err.message : t('input.sendFail'));
     } finally {
       setSending(false);
@@ -424,6 +440,7 @@ export function Composer({
                 }}
               />
             )}
+            <QuotePreview quotes={quotes} onChange={setQuotes} />
             <div className="relative mx-2 flex min-w-0">
               {suggestion && <button type="button" tabIndex={-1} data-testid="prediction"
                 title={locale === 'en' ? 'Tap or press Tab to use suggestion' : locale === 'zh-TW' ? '點按或按 Tab 採用建議' : '点击或按 Tab 采用建议'}

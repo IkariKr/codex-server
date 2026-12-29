@@ -1,9 +1,10 @@
 import core from './locales/core.ts';
 import files from './locales/files.ts';
 import input from './locales/input.ts';
+import tasks from './locales/tasks.ts';
 import work from './locales/work.ts';
 
-export const messages = { ...core, ...files, ...input, ...work } satisfies Record<string, readonly [string,string,string]>;
+export const messages = { ...core, ...files, ...tasks, ...input, ...work } satisfies Record<string, readonly [string,string,string]>;
 const languages = ['zh-CN','zh-TW','en'] as const;
 export type Locale = typeof languages[number];
 

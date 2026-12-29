@@ -49,6 +49,7 @@ type activeWS struct {
 
 // Server serves the codex-server REST, WebSocket, upload, and SPA endpoints.
 type Server struct {
+	taskMu      sync.Mutex
 	branchReads sync.Map
 	push        pushService
 	queues      *queueService
@@ -133,6 +134,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/desktop-link", s.requireAuth(s.handleDesktopLink))
 	s.systemRoutes()
 	s.mux.HandleFunc("GET /api/git/branch", s.requireAuth(s.handleBranch))
+	s.mux.HandleFunc("GET /api/tasks", s.requireAuth(s.handleTasks))
+	s.mux.HandleFunc("POST /api/tasks", s.requireSameOrigin(s.requireAuth(s.requireJSONContentType(s.handleTasks))))
 	s.mux.HandleFunc("GET /api/projects", s.requireAuth(s.handleProjects))
 	for _, op := range []string{"read", "download"} {
 		s.mux.HandleFunc("POST /api/files/"+op, s.requireSameOrigin(s.requireAuth(s.requireJSONContentType(s.handleWorkspaceFile))))

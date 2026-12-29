@@ -1,3 +1,4 @@
+import { SelectionActions } from './SelectionActions';
 import { answeredPlanItems } from '../planMode';
 import { t } from '../i18n.ts';
 import { AgentSummary, AgentContext, type ReadAgent } from './AgentSummary';
@@ -61,6 +62,7 @@ interface Props {
   controls?: EditControls;
   sendSequence: number;
   pending: ThreadItem[];
+  quote?: Omit<React.ComponentProps<typeof SelectionActions>, 'container'>;
   livePlan?: string;
 }
 
@@ -296,7 +298,7 @@ function TurnItems({ turn, controls }: { turn: TurnRecord; controls?: EditContro
   });
 }
 
-export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sendSequence, pending, controls }: Props) {
+export function ChatView({ quote, agentNames, readAgent, threadId, turns, livePlan, sendSequence, pending, controls }: Props) {
   const [file, setFile] = useState<(FileTarget & { sourceThread?: string }) | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickBottomRef = useRef(true);
@@ -327,6 +329,7 @@ export function ChatView({ agentNames, readAgent, threadId, turns, livePlan, sen
   return (
     <AgentContext.Provider value={{threads:agentNames, read:readAgent, render:renderItem, show:(id,target) => setFile({...target,sourceThread:id})}}>
     <div data-chat-history ref={scrollRef} onClick={event => fileClick(event, setFile)} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+      {quote && <SelectionActions container={scrollRef} {...quote} />}
       <div className="mx-auto max-w-3xl space-y-5">
         {turns.length === 0 && !pending.length && !controls?.draft && (
           <div className="py-16 text-center text-sm text-slate-500">

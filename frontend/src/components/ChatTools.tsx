@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { QuotePreview } from './QuotePreview';
+import type { QuoteAction } from './SelectionActions';
+import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, LockKeyhole, MessageSquarePlus, PanelBottom, Plus, Send, Square, Trash2 } from 'lucide-react';
 import { t } from '../i18n';
@@ -11,22 +13,30 @@ import { ModelPicker } from './ModelPicker';
 
 const iconButton = 'flex size-11 shrink-0 items-center justify-center rounded-full text-slate-300 hover:bg-slate-700/30 disabled:opacity-40';
 
-export function ChatTools(props: SideChatProps) {
+export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAction> }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const start = useRef(0);
 
   const side = useSideChat(props, open);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [quote, setQuote] = useState('');
+  useImperativeHandle(props.quoteRef, () => (text: string) => {
+    setQuote(text);
+    if (!side.busy) side.select('');
+    setOpen(true);
+  });
   const [deleting, setDeleting] = useState<string | null>(null);
   const [sequence, setSequence] = useState(0);
   const detail = side.current !== null;
-  const canSend = props.connected && !side.busy && !side.loading && !side.running && !!side.draft.trim();
+  const canSend = props.connected && !side.busy && !side.loading && !side.running && (!!side.draft.trim() || side.quotes.length > 0);
   const send = async () => {
     if (canSend && await side.send(side.draft.trim())) setSequence(n => n + 1);
   };
   const closePanel = () => {
     setDeleting(null);
+    setQuote('');
     side.select(null);
     setOpen(false);
   };
@@ -69,6 +79,20 @@ export function ChatTools(props: SideChatProps) {
       if (history.state?.chatTools) history.go(history.state.sideDetail ? -2 : -1);
     };
   }, [open]);
+
+  // If a previous send was still finishing when the panel closed, wait for
+  // its draft to move to the child thread before quoting into a new one.
+  useLayoutEffect(() => {
+    if (!open || !quote || side.busy) return;
+    if (side.current !== '') {
+      side.select('');
+      return;
+    }
+    side.setQuotes([...side.quotes, quote]);
+    setQuote('');
+    field.current?.focus({ preventScroll: true });
+    field.current?.setSelectionRange(side.draft.length, side.draft.length);
+  });
 
   useLayoutEffect(() => {
     if (open && detail && !history.state?.sideDetail) {
@@ -150,7 +174,8 @@ export function ChatTools(props: SideChatProps) {
                 </div>
               </div>}
             <div className="mx-3 my-2 shrink-0 rounded-3xl border border-slate-700 bg-slate-900 p-2">
-              <textarea rows={1} aria-label={t('input.sideChat')} value={side.draft}
+              <QuotePreview quotes={side.quotes} onChange={side.setQuotes} />
+              <textarea ref={field} rows={1} aria-label={t('input.sideChat')} value={side.draft}
                 className="block max-h-[min(24dvh,10rem)] min-h-11 w-full resize-none field-sizing-content bg-transparent px-3 py-2 text-base outline-none placeholder:text-slate-500"
                 placeholder={t(side.current ? 'input.sideFollow' : 'input.sideAsk')}
                 onChange={e => side.setDraft(e.target.value)}

@@ -36,6 +36,7 @@ import type {
 import { folderLabel } from './utils/markdown';
 
 import { changePin, readPins } from './pins';
+import type { QuoteAction } from './components/SelectionActions';
 import { ChatTools } from './components/ChatTools';
 import { ThreadMenu } from './components/ThreadMenu';
 
@@ -101,6 +102,8 @@ export function App() {
   const [threadsCursor, setThreadsCursor] = useState<string | null>(null);
   const [archivedCursor, setArchivedCursor] = useState<string | null>(null);
 
+  const mainQuote = useRef<QuoteAction>(null);
+  const sideQuote = useRef<QuoteAction>(null);
   const draftId = useRef(0);
   const [drafts, setDrafts] = useState<LocalDraft[]>([]);
   const pending = useMemo(() => remainingDrafts(drafts, turnsByThread), [drafts, turnsByThread]);
@@ -994,7 +997,7 @@ export function App() {
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#0b0f17] text-slate-100">
       {settingsOpen && <SettingsSheet cwd={activeThread?.cwd} threadId={activeThreadId ?? undefined} client={clientRef.current} models={models} usage={modelUsage} selection={selection} close={()=>setSettingsOpen(false)} />}
-      <Sidebar
+      <Sidebar models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
         onSettings={()=>setSettingsOpen(true)}
         onOpenSidebar={() => setSidebarOpen(true)}
         pins={pins} pinError={pinError} receipts={receipts}
@@ -1113,7 +1116,7 @@ export function App() {
               </button>
             )}
             {activeThread && !activeThread.attachedToThreadId && <ChatTools
-              key={'tools-' + activeThread.id}
+              quoteRef={sideQuote} key={'tools-' + activeThread.id}
               parent={activeThread} client={clientRef.current} connected={effectiveConnected}
               mainRunning={isTurnActive || activeThread.status?.type === 'active'}
               models={pickerModels} initialSelection={selection} usage={modelUsage} readAgent={readAgent}
@@ -1143,6 +1146,7 @@ export function App() {
             </>}
           </main>
         ) : <ChatView
+          quote={!controls.draft && activeThread && !activeThread.attachedToThreadId ? { main: mainQuote, side: sideQuote } : undefined}
           agentNames={threads}
           readAgent={readAgent}
           key={activeThreadId}
@@ -1205,7 +1209,7 @@ export function App() {
         )}
 
         <div hidden={!activeThreadId} className="shrink-0">
-          <Composer
+          <Composer quoteRef={mainQuote}
             speed={activeThreadId ? speeds[activeThreadId] : undefined}
             branchRevision={branchRevision}
             client={clientRef.current}

@@ -1,4 +1,7 @@
 export default {
+  'input.quoteMain': ['引用', '引用', 'Quote'],
+  'input.quoteSide': ['侧边提问', '側邊提問', 'Ask on side'],
+  'input.removeQuote': ['移除引用', '移除引用', 'Remove quote'],
   'input.tools': ['会话工具', '對話工具', 'Chat tools'],
   'input.closeTools': ['关闭会话工具', '關閉對話工具', 'Close chat tools'],
   'input.sideChat': ['支线提问', '支線提問', 'Side Chat'],

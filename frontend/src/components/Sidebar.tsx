@@ -1,3 +1,4 @@
+import { ScheduledTasks } from './ScheduledTasks'
 import { DotEntry } from './DotEntry'
 import { t as tr } from '../i18n.ts';
 import { createPortal } from 'react-dom';
@@ -6,7 +7,7 @@ import { projectGroups, otherThreads, pathKey, type Catalog } from '../threadLis
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { preferences as devicePrefs } from '../preferences';
 import { Pin, Settings, Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
-import type { ThreadSummary } from '../types';
+import type { ThreadSummary, ModelInfo } from '../types';
 import { folderLabel, formatRelativeTime } from '../utils/markdown';
 
 const prefKey = 'codex-server.sidebar-projects.v1';
@@ -19,6 +20,8 @@ function preferences(): { added: string[]; hidden: string[] } {
 }
 
 interface Props {
+  taskEpoch?: number | null;
+  models?: ModelInfo[];
   onSettings: () => void;
   catalog: Catalog | null;
   pageError: boolean;
@@ -152,7 +155,7 @@ function ThreadRow({ item: t, other, pins, receipts, activeThreadId, waitingUser
 
 export function Sidebar({
   onSettings,
-  catalog, pageError,
+  models, catalog, pageError, taskEpoch,
   threads,
   pins, pinError, receipts, archivedThreads,
   activeThreadId,
@@ -361,6 +364,8 @@ export function Sidebar({
             returnToDot.current = resume;
             onOpenSidebar();
           }} onEnter={() => { returnToDot.current = null; }} />
+          <ScheduledTasks epoch={taskEpoch} visible={open} models={models} threads={threads} archivedThreads={archivedThreads} activeThreadId={activeThreadId}
+            onOpenThread={id => { onSelectThread(id); onClose(); }} />
           <div className="relative">
             <button type="button" aria-label={tr('core.manage')} onClick={() => setManaging(true)}
               className="absolute right-0 top-0 z-10 rounded-lg p-2 text-slate-400 hover:text-sky-300"><Settings2 size={16}/></button>
