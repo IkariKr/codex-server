@@ -3,11 +3,11 @@ import type { ThreadSummary, TurnRecord } from '../src/types'
 
 const readOnly = { sandbox: 'read-only', approvalPolicy: 'never', excludeTurns: true }
 
-async function openSideChat(page: Page, sandbox = 'readOnly') {
+async function openSideChat(page: Page, sandbox = 'readOnly', message = '主线内容') {
   const parent: ThreadSummary = {
     id: 'main', preview: 'Main', cwd: '/demo', createdAt: 1700000000, updatedAt: 1700000000,
     status: { type: 'active' }, turns: [{ id: 'a', status: 'inProgress',
-      items: [{ type: 'agentMessage', id: 'b', text: '主线内容' }] }],
+      items: [{ type: 'agentMessage', id: 'b', text: message }] }],
   }
   const child: ThreadSummary = {
     ...parent, id: 'side', attachedToThreadId: parent.id, historyMode: 'paginated',
@@ -207,4 +207,61 @@ test('text selection adds quoted content to either draft without sending', async
   await expect.poll(() => calls('turn/start').length).toBe(1)
   expect(calls('turn/start')[0].input[0].text).toBe('> 线内容\n\n支线草稿')
   await expect(dialog.getByRole('button',{name:'移除引用'})).toHaveCount(0)
+})
+
+test('mobile code blocks highlight and copy only the selected block, with wrapping enabled by default', async ({page}) => {
+  await page.setViewportSize({width:360,height:740})
+  await page.addInitScript(() => Object.defineProperty(navigator,'clipboard',{value:{
+    writeText: async (value:string) => { window.sessionStorage.setItem('copied',value) },
+  }}))
+  const source = '// demo\nconst url = "' + 'a'.repeat(100) + '";\n\n  if (x < 3 && y) return url;'
+  const fence = String.fromCharCode(96).repeat(3)
+  const raw = '<img src=x onerror=alert(1)> & <script>bad()</script>'
+  const {dialog} = await openSideChat(page,'readOnly',[fence+'js',source,fence,'',fence+'unknown',raw,fence].join('\n'))
+  await page.keyboard.press('Escape')
+  if (await dialog.isVisible()) await page.goBack()
+  const blocks = page.locator('.md-snippet')
+  await expect(blocks).toHaveCount(2)
+  const js = blocks.first()
+  await expect(js.locator('.hljs-keyword').first()).toHaveText('const')
+  await expect(blocks.last().locator('code')).toHaveText(raw)
+  await expect(blocks.locator('img,script')).toHaveCount(0)
+  const pre = js.locator('pre')
+  const wrap = js.getByRole('button',{name:'自动换行'})
+  await expect(wrap).toHaveAttribute('aria-pressed','true')
+  expect(await pre.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await wrap.click()
+  await expect(wrap).toHaveAttribute('aria-pressed','false')
+  expect(await pre.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  await js.getByRole('button',{name:'自动换行'}).click()
+  expect(await pre.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await js.getByRole('button',{name:'复制代码'}).click()
+  await expect(js.getByText('已复制')).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('copied'))).toBe(source)
+  await blocks.last().getByRole('button',{name:'复制代码'}).click()
+  expect(await page.evaluate(() => sessionStorage.getItem('copied'))).toBe(raw)
+  await expect(js.locator('.md-expand')).toBeHidden()
+  await js.evaluate(el => el.querySelector('code')!.append('\n'.repeat(90) + '// end'))
+  const expand = js.locator('.md-expand')
+  await expect(expand).toBeVisible()
+  await expect(expand).toHaveAttribute('aria-expanded','false')
+  expect(await js.evaluate(el => el.clientHeight)).toBeLessThan(450)
+  await js.locator('.md-copy').click()
+  expect(await page.evaluate(() => sessionStorage.getItem('copied'))).toBe(source + '\n'.repeat(90) + '// end')
+  await expand.click()
+  await expect(expand).toHaveAttribute('aria-expanded','true')
+  await js.evaluate(el => { el.closest('[data-chat-history]')!.scrollTop = 450 })
+  await expect(js.locator('.md-tools')).toBeInViewport({ratio:1})
+  expect(await js.evaluate(el => el.getBoundingClientRect().top)).toBeLessThan(0)
+  await expand.click()
+  await expect(expand).toHaveAttribute('aria-expanded','false')
+  await expect(js.locator('.md-copy')).toBeInViewport()
+})
+
+test('desktop code blocks start unwrapped', async ({page}) => {
+  await page.setViewportSize({width:1280,height:800})
+  await openSideChat(page,'readOnly','~~~js\nconst value = "' + 'a'.repeat(300) + '"\n~~~')
+  const block = page.locator('.md-snippet').first()
+  await expect(block.locator('.md-wrap')).toHaveAttribute('aria-pressed','false')
+  expect(await block.locator('pre').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
 })

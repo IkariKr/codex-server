@@ -1,3 +1,4 @@
+import { handleCodeAction } from './utils/codeBlock'
 import { preferences } from './preferences'
 import { locale } from './i18n.ts';
 import { StrictMode } from 'react';
@@ -6,6 +7,7 @@ import App from './App';
 import './index.css';
 
 document.documentElement.lang = locale
+document.addEventListener('click', handleCodeAction)
 if ('vibrate' in navigator) {
   document.addEventListener('click',event=>{
     if(event.isTrusted && preferences().haptic && event.target instanceof Element &&

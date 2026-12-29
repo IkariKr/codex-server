@@ -1,3 +1,4 @@
+import { useCodePreview } from '../utils/codeBlock';
 import { SelectionActions } from './SelectionActions';
 import { answeredPlanItems } from '../planMode';
 import { t } from '../i18n.ts';
@@ -5,7 +6,7 @@ import { AgentSummary, AgentContext, type ReadAgent } from './AgentSummary';
 import { isAgent } from '../agents';
 import { copyText } from '../utils/clipboard';
 import { UserBubble, InlineEdit, type EditControls } from './UserBubble';
-import { Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { memo, Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Brain,
@@ -127,19 +128,22 @@ function CollapsibleTool({
   );
 }
 
+const MessageBody = memo(function MessageBody({ text }: { text: string }) {
+  const html = renderSafeMarkdown(text);
+  const ref = useCodePreview(html);
+  return <div ref={ref} className="prose-codex break-words text-sm leading-relaxed text-slate-100"
+    dangerouslySetInnerHTML={{ __html: html }} />
+});
+
 function renderItem(item: ThreadItem) {
   switch (item.type) {
     case 'userMessage':
       return <UserBubble key={item.id} item={item} />;
 
     case 'agentMessage': {
-      const html = renderSafeMarkdown(item.text || '');
       return (
         <div key={item.id} className="space-y-1">
-          <div
-            className="prose-codex break-words text-sm leading-relaxed text-slate-100"
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
+          <MessageBody text={item.text || ''} />
           {item.text && (
             <div className="flex justify-start">
               <CopyBtn text={item.text} />
