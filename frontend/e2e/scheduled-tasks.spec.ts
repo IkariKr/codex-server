@@ -9,7 +9,7 @@ const fixture: Task = {
   runs:[{threadId:'parent',status:'MANUAL',createdAt:1799900000000}],
 }
 
-async function launch(page:Page, preset = 'oled', beforeClick?: () => Promise<void>) {
+async function launch(page:Page, preset = 'oled', beforeClick?: () => Promise<void>, holdBackground = false) {
   let tasks = [fixture, { ...fixture, name:'单次提醒', id:'once', rrule:'FREQ=DAILY;BYHOUR=2;BYMINUTE=1;BYSECOND=45;UNTIL=20281228T000000Z' }]
   const calls: { action:Action, task:Task }[] = []
   await page.addInitScript(preset => {
@@ -34,6 +34,7 @@ async function launch(page:Page, preset = 'oled', beforeClick?: () => Promise<vo
       const { id, method, params,kind } = JSON.parse(msg.toString())
       if (kind === 'ping') return ws.send(JSON.stringify({kind:'pong'}))
       let result:unknown = {data:[]}
+      if (holdBackground && (method === 'model/list' || (method === 'thread/list' && params.archived))) return
       if (method === 'thread/list') result = {data:params.archived?[]:[thread]}
       if (method === 'thread/resume' || method === 'thread/read') result = {thread}
       if (method === 'config/read') result = {config:{},origins:{}}
@@ -314,4 +315,18 @@ test('preloads before opening, reuses the list and allows explicit refresh', asy
   await refresh.click()
   await expect.poll(() => reads).toBe(2)
   await expect(panel.getByText(fixture.name,{exact:true})).toBeVisible()
+})
+
+test('restores chat behind tasks without waiting for models or archives', async ({page}) => {
+  const {panel} = await launch(page, 'oled', undefined, true)
+  await panel.getByRole('button',{name:'返回'}).click()
+  await expect(panel).toHaveCount(0)
+  const draft = page.locator('[data-composer] textarea')
+  await expect(draft).toBeVisible({timeout:3000})
+  await page.getByRole('button',{name:'关闭会话列表'}).click({position:{x:370,y:300}})
+  await draft.fill('保留草稿')
+  await page.getByRole('button',{name:'打开会话列表'}).click()
+  await page.getByRole('button',{name:'定时任务',exact:true}).click()
+  await panel.getByRole('button',{name:'返回'}).click()
+  await expect(draft).toHaveValue('保留草稿')
 })

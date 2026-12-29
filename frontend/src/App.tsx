@@ -197,54 +197,61 @@ export function App() {
     setLoadingList(true);
     setPageError(false);
     try {
-      const [activeRes, archRes, modelsRes, desktop] = await Promise.all([
-        client.rpc<{ data: ThreadSummary[]; readStates?: Receipts; nextCursor?: string | null }>('thread/list', {
-          sortKey: 'updated_at',
-          archived: false,
-          limit: 100,
-        }),
-        client.rpc<{ data: ThreadSummary[]; readStates?: Receipts; nextCursor?: string | null }>('thread/list', {
-          sortKey: 'updated_at',
-          archived: true,
-          limit: 50,
-        }),
-        client.rpc<{ data: ModelInfo[] }>('model/list', { limit: 50 }).catch(() => ({ data: [] })),
-        fetch('/api/projects', {cache:'no-store',redirect:'error'})
-          .then(r => r.ok ? r.json() as Promise<Catalog | null> : null).catch(() => null),
-      ]);
-      if (client !== clientRef.current || version !== generation.current) return;
-      setReceipts(prev => ({...prev,...activeRes.readStates,...archRes.readStates}));
-      if (desktop) setCatalog(desktop);
-      setThreads(prev => refreshThreads(prev, activeRes?.data || []));
-      setThreadsCursor(activeRes?.nextCursor || null);
-      void refreshPins();
-      setArchivedThreads(prev => refreshThreads(prev, archRes?.data || []));
-      setArchivedCursor(archRes?.nextCursor || null);
+      const current = () => client === clientRef.current && version === generation.current;
+      type Page = { data: ThreadSummary[]; readStates?: Receipts; nextCursor?: string | null };
+      const active = client.rpc<Page>('thread/list', { sortKey: 'updated_at', archived: false, limit: 100 });
+      const archive = client.rpc<Page>('thread/list', { sortKey: 'updated_at', archived: true, limit: 50 })
+        .catch(() => null);
+      // Neither the project catalog nor the model picker gates chat restoration.
+      void client.rpc<{ data: ModelInfo[] }>('model/list', { limit: 50 }).then(result => {
+        if (current()) setModels(result?.data || []);
+      }).catch(() => {});
+      void fetch('/api/projects', {cache:'no-store',redirect:'error'})
+        .then(r => r.ok ? r.json() as Promise<Catalog | null> : null)
+        .then(desktop => { if (current() && desktop) setCatalog(desktop); }).catch(() => {});
 
-      const mList = modelsRes?.data || [];
-      setModels(mList);
+      const activeRes = await active;
+      if (!current()) return;
+      setReceipts(prev => ({...prev,...activeRes.readStates}));
+      setThreads(prev => refreshThreads(prev, activeRes.data));
+      setThreadsCursor(activeRes.nextCursor || null);
+      const saved = startup.current && preferences().restore && !preferences().startDot ? lastThread() : null;
+      // An active-list match is already verified. Start subscribing while archives load.
+      const recent = activeRes.data.find(row => row.id === saved);
+      const preload = recent ? loadThreadHistory(client, recent.id, true) : null;
+      void refreshPins();
+      const archived = archive.then(page => {
+        if (!current()) return;
+        if (!page) { setPageError(true); return; }
+        setReceipts(prev => ({...prev,...page.readStates}));
+        setArchivedThreads(prev => refreshThreads(prev, page.data));
+        setArchivedCursor(page.nextCursor || null);
+      });
       if (startup.current) {
-        const saved = preferences().restore && !preferences().startDot ? lastThread() : null;
-        const target = await findLastThread(saved, activeRes.data, archRes.data, async id => {
-          const page = await client.rpc<{ data: ThreadSummary[] }>('thread/list', {
+        const older = recent ? null : await archive;
+        if (!current() || !startup.current) return;
+        if (!recent && !older && saved) throw new Error('archive unavailable');
+        const target = recent ?? await findLastThread(saved, activeRes.data, older?.data ?? [], async id => {
+          const page = await client.rpc<Page>('thread/list', {
             includedThreadIds: [id], archived: false, limit: 1,
           });
           return page.data;
         });
-        if (!startup.current || client !== clientRef.current) return;
+        if (!startup.current || !current()) return;
         if (target) {
-          const ok = await loadThreadHistory(client, target.id, true);
-          if (!startup.current || client !== clientRef.current) return;
+          const ok = await (preload ?? loadThreadHistory(client, target.id, true));
+          if (!startup.current || !current()) return;
           if (!ok) throw new Error('restore failed');
           setThreads(prev => mergeThreads(prev, [target]));
           setActiveThreadId(target.id);
         } else {
           if (saved && lastThread() === saved) rememberThread(null);
-          setSidebarOpen(Boolean(activeRes.data.length || archRes.data.length));
+          setSidebarOpen(Boolean(activeRes.data.length || older?.data.length));
         }
         startup.current = false;
       }
       setLanding('ready');
+      await archived;
     } catch {
       if (client === clientRef.current) setLanding('error');
     } finally {
@@ -554,7 +561,9 @@ export function App() {
     setLanding('ready');
     setActiveThreadId(threadId);
     if (clientRef.current) {
-      await loadThreadHistory(clientRef.current, threadId, true);
+      if (activeThreadRef.current !== threadId || !turnsByThread[threadId]) {
+        await loadThreadHistory(clientRef.current, threadId, true);
+      }
       if (receipts[threadId]?.firstUnread) void markThread(threadId,false).catch(console.warn);
     }
   };
