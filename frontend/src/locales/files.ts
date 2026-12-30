@@ -53,6 +53,7 @@ export default {
   'files.noOutput': ["（无输出）", "（無輸出）", "(no output)"],
   'files.file': ["文件", "檔案", "file"],
   'files.plan': ["计划", "計畫", "Plan"],
+  'files.older': ['加载更早的消息', '載入更早的訊息', 'Load earlier messages'],
   'files.start': ["发送第一条消息，开始对话。", "傳送第一則訊息，開始對話。", "Send your first message to start a conversation."],
   'files.interrupted': ["本轮已中断", "本輪已中斷", "Turn interrupted"],
   'files.active': ["当前计划", "目前計畫", "Active Plan"],

@@ -62,6 +62,7 @@ interface Props {
   turns: TurnRecord[];
   controls?: EditControls;
   historyNotice?: ReactNode;
+  older?: { status?: 'loading' | 'error'; load: () => void; fill: () => void };
   sendSequence: number;
   pending: ThreadItem[];
   quote?: Omit<React.ComponentProps<typeof SelectionActions>, 'container'>;
@@ -303,11 +304,58 @@ function TurnItems({ turn, controls }: { turn: TurnRecord; controls?: EditContro
   });
 }
 
-export function ChatView({ historyNotice, quote, agentNames, readAgent, threadId, turns, livePlan, sendSequence, pending, controls }: Props) {
+// Measure immediately before React prepends history, after any scrolling during the request.
+class HistoryAnchor extends Component<{
+  partial: boolean;
+  container: React.RefObject<HTMLDivElement | null>;
+  restored: () => void;
+  children: ReactNode;
+}> {
+  getSnapshotBeforeUpdate(prev: HistoryAnchor['props']) {
+    if (!prev.partial || this.props.partial) return null;
+    const node = this.props.container.current?.querySelector<HTMLElement>('[data-chat-turn]');
+    return node ? { node, top: node.getBoundingClientRect().top } : null;
+  }
+  componentDidUpdate(_: HistoryAnchor['props'], __: unknown, anchor: { node: HTMLElement; top: number } | null) {
+    const el = this.props.container.current;
+    if (el && anchor?.node.isConnected) {
+      el.scrollTop += anchor.node.getBoundingClientRect().top - anchor.top;
+      this.props.restored();
+    }
+  }
+  render() { return this.props.children; }
+}
+
+export function ChatView({ older, historyNotice, quote, agentNames, readAgent, threadId, turns, livePlan, sendSequence, pending, controls }: Props) {
   const [file, setFile] = useState<(FileTarget & { sourceThread?: string }) | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickBottomRef = useRef(true);
   const lastTop = useRef(0);
+  const draggingScrollbar = useRef(false);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!older || older.status || !el) return;
+    const content = el.querySelector<HTMLElement>('[data-chat-content]');
+    if (!content) return;
+    const observer = new ResizeObserver(() => {
+      const first = content.querySelector<HTMLElement>('[data-chat-turn]');
+      if (!first || !el.clientHeight) return;
+      // Exclude the history button, and measure after wrapping and folding.
+      const style = getComputedStyle(el);
+      const available = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      if (content.getBoundingClientRect().bottom - first.getBoundingClientRect().top < available - 1)
+        older.fill();
+    });
+    observer.observe(el);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [older, turns]);
+
+  const touchY = useRef<number | null>(null);
+  const requestOlder = (target: EventTarget) => {
+    if (!older || older.status || (target instanceof Element && target.closest('pre,textarea'))) return;
+    older.load();
+  };
 
   useEffect(() => {
     lastTop.current = 0;
@@ -318,6 +366,7 @@ export function ChatView({ historyNotice, quote, agentNames, readAgent, threadId
     const el = scrollRef.current;
     if (!el) return;
     if (!el.clientHeight) return;
+    if (draggingScrollbar.current && el.scrollTop < lastTop.current) requestOlder(el);
     lastTop.current = el.scrollTop;
     stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
   };
@@ -333,9 +382,32 @@ export function ChatView({ historyNotice, quote, agentNames, readAgent, threadId
 
   return (
     <AgentContext.Provider value={{threads:agentNames, read:readAgent, render:renderItem, show:(id,target) => setFile({...target,sourceThread:id})}}>
-    <div data-chat-history ref={scrollRef} onClick={event => fileClick(event, setFile)} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+    <div data-chat-history ref={scrollRef}
+      onPointerDown={event => {
+        draggingScrollbar.current = event.pointerType === 'mouse' && event.target === event.currentTarget;
+      }}
+      onPointerUp={() => { draggingScrollbar.current = false; }}
+      onPointerLeave={() => { draggingScrollbar.current = false; }}
+      onWheel={event => { if (event.deltaY < 0 && !event.ctrlKey) requestOlder(event.target); }}
+      onTouchStart={event => { touchY.current = event.touches.length === 1 ? event.touches[0].clientY : null; }}
+      onTouchMove={event => {
+        if (event.touches.length !== 1) touchY.current = null;
+        if (touchY.current !== null && event.touches[0].clientY - touchY.current > 12) {
+          touchY.current = null;
+          requestOlder(event.target);
+        }
+      }}
+      onKeyDown={event => {
+        if (['PageUp', 'ArrowUp', 'Home'].includes(event.key)) requestOlder(event.target);
+      }}
+      onClick={event => fileClick(event, setFile)} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
       {quote && <SelectionActions container={scrollRef} {...quote} />}
-      <div className="mx-auto max-w-3xl space-y-5">
+      <HistoryAnchor partial={!!older} container={scrollRef} restored={handleScroll}>
+      <div data-chat-content className={older ? 'mx-auto max-w-3xl space-y-5 min-h-full flex flex-col justify-end [&>*]:shrink-0' : 'mx-auto max-w-3xl space-y-5'}>
+        {older && <button type="button" disabled={older.status === 'loading'} onClick={older.load}
+          className="mx-auto block min-h-10 px-4 text-sm text-slate-400 hover:text-slate-200">
+          {older.status === 'loading' ? t('core.loading') : older.status === 'error' ? t('core.retryLoad') : t('files.older')}
+        </button>}
         {turns.length === 0 && !pending.length && !controls?.draft && (
           <div className="py-16 text-center text-sm text-slate-500">
             {historyNotice ?? t('files.start')}
@@ -343,7 +415,7 @@ export function ChatView({ historyNotice, quote, agentNames, readAgent, threadId
         )}
 
         {turns.map((turn) => (
-          <div key={turn.id} className="space-y-3">
+          <div key={turn.id} data-chat-turn className="space-y-3">
             <TurnItems turn={turn} controls={controls} />
             {turn.status === 'failed' && turn.error?.message && (
               <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
@@ -382,6 +454,7 @@ export function ChatView({ historyNotice, quote, agentNames, readAgent, threadId
           </div>
         )}
       </div>
+      </HistoryAnchor>
     </div>
     {file && <PreviewBoundary close={() => setFile(null)}>
       <Suspense fallback={<div role="status" className="fixed bottom-16 left-4">{t('files.opening')}</div>}>

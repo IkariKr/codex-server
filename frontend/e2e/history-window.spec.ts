@@ -1,0 +1,102 @@
+import { test, expect, type Page } from '@playwright/test'
+
+async function open(page: Page, fail = false, count = 80, longAnswer = true) {
+  const calls: string[] = []
+  const thread = { id:'long', name:'Long', preview:'Long', cwd:'/demo', status:{type:'idle'}, turns:[] }
+  const turns = Array.from({length:count}, (_,i) => ({id:'turn'+i,status:'completed',items:[
+    {type:'userMessage',id:'q'+i,content:[{type:'text',text:'Question '+i}]},
+    {type:'agentMessage',id:'a'+i,text:'Answer '+i},...(i === count - 1 && longAnswer ? [{type:'agentMessage',id:'long-answer',text:'More content. '.repeat(400)}] : []),
+  ]}))
+  await page.addInitScript(() => localStorage.setItem('codex-server.last-thread','long'))
+  await page.route(/^https?:\/\/[^/]+\/api\//, route => route.fulfill({json:{authEnabled:false,configured:false,projects:[],assignments:{},tasks:[]}}))
+  await page.routeWebSocket('**/api/ws', ws => {
+    ws.onMessage(msg => {
+      const {id,method,params,kind} = JSON.parse(msg.toString())
+      if (kind === 'ping') return ws.send(JSON.stringify({kind:'pong'}))
+      let result: unknown = {data:[]}
+      if (method === 'thread/list') result = {data:params.archived?[]:[thread]}
+      if (method === 'thread/resume') {
+        calls.push(params.excludeTurns ? 'subscribe' : 'full')
+        result = {thread}
+      }
+      if (method === 'thread/turns/list') {
+        calls.push([params.itemsView,params.sortDirection,params.limit].join('/'))
+        const end = Number(params.cursor ?? count)
+        const start = Math.max(0,end - params.limit)
+        result = {data:turns.slice(start,end).reverse(),nextCursor:start ? String(start) : null}
+      }
+      if (method === 'thread/read') {
+        if (params.includeTurns) calls.push('full')
+        result = fail ? {} : {thread:{...thread,turns}}
+        fail = false
+      }
+      if (method === 'config/read') result = {config:{},origins:{}}
+      ws.send(JSON.stringify({kind:'rpc_result',id,result}))
+    })
+    ws.send(JSON.stringify({kind:'status',status:{connected:true,epoch:1}}))
+  })
+  await page.goto('/')
+  await expect(page.getByText('Answer '+(count - 1),{exact:true})).toBeVisible()
+  return calls
+}
+
+test('refresh reads one turn, downward scroll and background sync do not fetch older history', async ({page}) => {
+  const calls = await open(page)
+  await page.reload()
+  const chat = page.locator('[data-chat-history]')
+  await expect(chat.getByText('Question 79')).toBeVisible()
+  await expect(chat.getByText('Answer 0',{exact:true})).toHaveCount(0)
+  await chat.dispatchEvent('wheel',{deltaY:80})
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect.poll(() => calls).toEqual(['subscribe','full/desc/1','subscribe','full/desc/1','notLoaded/desc/1'])
+  const top = () => chat.getByText('Question 79').evaluate(el => el.getBoundingClientRect().top)
+  const before = await top()
+  await chat.dispatchEvent('touchstart',{touches:[{identifier:1,clientY:100}]})
+  await chat.dispatchEvent('touchmove',{touches:[{identifier:1,clientY:160}]})
+  await expect(chat.locator('[data-chat-turn]')).toHaveCount(80)
+  expect(Math.abs(await top() - before)).toBeLessThan(3)
+  await chat.dispatchEvent('wheel',{deltaY:-80})
+  expect(calls.filter(x => x === 'full')).toHaveLength(1)
+})
+
+test('desktop upward wheel loads earlier turns and allows retry on failure',async ({page}) => {
+  await page.setViewportSize({width:1280,height:800})
+  const calls = await open(page,true)
+  const chat = page.locator('[data-chat-history]')
+  const top = () => chat.getByText('Question 79').evaluate(el => el.getBoundingClientRect().top)
+  await chat.hover()
+  await page.mouse.wheel(0,-100)
+  await expect(chat.getByText(/重试/)).toBeVisible()
+  await expect(chat.getByText('Answer 79')).toBeVisible()
+  await chat.getByText(/重试/).scrollIntoViewIfNeeded()
+  const before = await top()
+  await chat.getByText(/重试/).click()
+  await expect(chat.locator('[data-chat-turn]')).toHaveCount(80)
+  expect(Math.abs(await top() - before)).toBeLessThan(3)
+  expect(calls.filter(x => x === 'full')).toHaveLength(2)
+})
+
+test('two short exchanges fit without a history button', async ({page}) => {
+  const calls = await open(page,false,2,false)
+  await expect(page.locator('[data-chat-turn]')).toHaveCount(2)
+  await expect(page.getByText('加载更早的消息')).toHaveCount(0)
+  await expect(page.getByText('Question 0')).toBeInViewport()
+  await expect(page.getByText('Answer 1')).toBeInViewport()
+  expect(calls).toEqual(['subscribe','full/desc/1','full/desc/1'])
+})
+
+test('short messages fill only one viewport before a manual scroll', async ({page}) => {
+  const calls = await open(page,false,80,false)
+  const chat = page.locator('[data-chat-history]')
+  await expect.poll(() => chat.evaluate(el => {
+    const first = el.querySelector('[data-chat-turn]')!
+    return first.getBoundingClientRect().top <= el.getBoundingClientRect().top + 17
+  })).toBe(true)
+  const visible = await chat.locator('[data-chat-turn]').count()
+  expect(visible).toBeGreaterThan(1)
+  expect(visible).toBeLessThan(10)
+  expect(calls).not.toContain('full')
+  await chat.dispatchEvent('wheel',{deltaY:-60})
+  await expect(chat.locator('[data-chat-turn]')).toHaveCount(80)
+  expect(calls.filter(x => x === 'full')).toHaveLength(1)
+})

@@ -116,7 +116,7 @@ export function App() {
   const archivedRef = useRef(archivedThreads);
   archivedRef.current = archivedThreads;
   const [historyStatus, setHistoryStatus] = useState<Record<string, 'loading' | 'error'>>({});
-  const historyReads = useRef(new Map<string, { changed: boolean }>());
+  const historyReads = useRef(new Map<string, { changed: boolean; expanding?: boolean }>());
   const clientRef = useRef<CodexWSClient | null>(null);
   const activeThreadRef = useRef<string | null>(null);
   activeThreadRef.current = activeThreadId;
@@ -146,8 +146,13 @@ export function App() {
     void refreshAuth();
   }, [refreshAuth]);
 
-  const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string, subscribe = false) => {
-    const token = { changed: false };
+  // Missing = first visit, zero = complete history. Keep the cursor for viewport filling.
+  const olderCursor = useRef(new Map<string, string>());
+  const historyWindow = useRef(new Map<string, number>());
+  const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string, subscribe = false, expand = false) => {
+    const limit = expand ? 0 : historyWindow.current.get(threadId) ?? 1;
+    if (expand && historyReads.current.get(threadId)?.expanding) return;
+    const token = { changed: false, expanding: expand };
     let loaded = false;
     try {
       historyReads.current.set(threadId, token);
@@ -155,24 +160,42 @@ export function App() {
       // Resume joins the app-server event stream. The Hub is shared by
       // multiple phones, so a tab must never unsubscribe another viewer.
       const read = () => client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: true });
-      const res = subscribe && !archivedRef.current.some(t => t.id === threadId)
-        ? await client.rpc<{ thread: ThreadSummary }>('thread/resume', { threadId }, 12000)
-            .then(r => Array.isArray(r?.thread?.turns) ? r : read(), read)
-        : await read();
+      const resume = subscribe && !archivedRef.current.some(t => t.id === threadId);
+      let cursor: string | null = null;
+      const snapshot = async () => {
+        const metadata = resume
+          ? await client.rpc<{ thread: ThreadSummary }>('thread/resume',
+              { threadId, ...(limit && { excludeTurns: true }) }, 12000)
+          : await client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: false });
+        if (!limit) return Array.isArray(metadata.thread.turns) ? metadata : read();
+        if (metadata.thread.id !== threadId) throw new Error('Unexpected thread');
+        // Older hosts may ignore excludeTurns and already supply the whole thread.
+        if (metadata.thread.turns?.length) return metadata;
+        const page = await client.rpc<{ data: TurnRecord[]; nextCursor?: string | null }>(
+          'thread/turns/list', { threadId, itemsView: 'full', sortDirection: 'desc', limit });
+        if (!Array.isArray(page.data) || page.data.some(turn => !Array.isArray(turn.items))) return read();
+        cursor = page.nextCursor ?? null;
+        return { thread: { ...metadata.thread, turns: [...page.data].reverse() } };
+      };
+      const res = !resume && !limit ? await read() : await snapshot().catch(read);
       if (historyReads.current.get(threadId) !== token || client !== clientRef.current) return;
-      if (res?.thread?.id === threadId) {
+      if (res?.thread?.id === threadId && Array.isArray(res.thread.turns)) {
         loaded = true;
-        const loadedTurns = res.thread.turns || [];
+        // Legacy hosts have already transferred the entire snapshot.
+        const loadedTurns = res.thread.turns;
+        if (cursor) olderCursor.current.set(threadId, cursor);
+        else olderCursor.current.delete(threadId);
+        historyWindow.current.set(threadId, cursor ? loadedTurns.length : 0);
         if (token.changed) {
           // Keep live items, but still hydrate older history on first open.
           setTurnsByThread(prev => ({
             ...prev, [threadId]: hydrateLive(loadedTurns, prev[threadId] || []),
           }));
-          return true;
+          return loadedTurns;
         }
         setTurnsByThread((prev) => ({ ...prev, [threadId]: loadedTurns }));
-        setThreads((prev) => prev.map((t) => (t.id === threadId ? preserveTitle(t, { ...t, ...res.thread }) : t)));
-        return true;
+        setThreads((prev) => prev.map((t) => (t.id === threadId ? preserveTitle(t, { ...t, ...res.thread, turns: loadedTurns }) : t)));
+        return loadedTurns;
       }
     } catch {
       // The active reader below exposes a retry for missing history.
@@ -188,6 +211,42 @@ export function App() {
       }
     }
   }, []);
+
+  // Prepend one older turn without fetching the visible suffix again. An explicit
+  // scroll or reconnect supersedes this request, and live updates stay intact.
+  const fillViewport = async (threadId: string) => {
+    const client = clientRef.current;
+    const cursor = olderCursor.current.get(threadId);
+    if (!client || !cursor || historyReads.current.has(threadId)) return;
+    const token = { changed: false };
+    historyReads.current.set(threadId, token);
+    const current = () => client === clientRef.current && historyReads.current.get(threadId) === token;
+    try {
+      const page = await client.rpc<{ data: TurnRecord[]; nextCursor?: string | null }>(
+        'thread/turns/list', { threadId, itemsView: 'full', sortDirection: 'desc', limit: 1, cursor });
+      if (!current()) return;
+      const previous = page.data[0];
+      if (!previous || !Array.isArray(previous.items) || page.nextCursor === cursor) {
+        olderCursor.current.delete(threadId);
+        return;
+      }
+      if (page.nextCursor) olderCursor.current.set(threadId, page.nextCursor);
+      else {
+        olderCursor.current.delete(threadId);
+        historyWindow.current.set(threadId, 0);
+      }
+      setTurnsByThread(prev => {
+        const visible = prev[threadId] ?? [];
+        if (visible.some(turn => turn.id === previous.id)) return prev;
+        return { ...prev, [threadId]: [previous, ...visible] };
+      });
+    } catch {
+      // Keep the latest messages usable and let the user load manually.
+      if (current()) olderCursor.current.delete(threadId);
+    } finally {
+      if (current()) historyReads.current.delete(threadId);
+    }
+  };
 
   const refreshPins = useCallback(async () => {
     const client = clientRef.current;
@@ -706,6 +765,7 @@ export function App() {
       if (!replacement && activeThread?.status?.type === 'notLoaded') {
         await client.rpc('thread/resume', {
           threadId: activeThreadId,
+          excludeTurns: true,
           persistExtendedHistory: true,
         });
       }
@@ -811,6 +871,11 @@ export function App() {
   const blocked = !!edit?.busy || pending.some(d => d.threadId === activeThreadId);
   const timeline = activeThreadId ? turnsByThread[activeThreadId] : undefined;
   useEffect(() => {
+    if (activeThreadId && timeline?.length && historyWindow.current.get(activeThreadId)) {
+      historyWindow.current.set(activeThreadId, timeline.length);
+    }
+  }, [activeThreadId, timeline]);
+  useEffect(() => {
     const client = clientRef.current;
     if (!client || !effectiveConnected || !activeThreadId || blocked) return;
     const threadId = activeThreadId;
@@ -821,7 +886,8 @@ export function App() {
       historyReads.current.set(threadId, token);
       try {
         const updated = timeline && await reconcileTurns(timeline, (itemsView, limit) =>
-          client.rpc('thread/turns/list', { threadId, itemsView, limit, sortDirection: 'desc' })
+          client.rpc('thread/turns/list', { threadId, itemsView, sortDirection: 'desc',
+            limit: historyWindow.current.get(threadId) ? Math.min(limit, timeline.length) : limit })
         ).catch(() => null);
         if (disposed || token.changed || historyReads.current.get(threadId) !== token || document.hidden) return;
         if (!updated) {
@@ -880,9 +946,15 @@ export function App() {
   const controls: EditControls = {
     draft: edit?.threadId === activeThreadId ? edit : undefined,
     disabled: editDisabled || !!edit?.busy,
-    begin(item, turn) {
+    async begin(item, turn) {
       if (!activeThreadId || editDisabled) return;
-      setEdit({ threadId: activeThreadId, item, index: activeTurns.indexOf(turn), turns: activeTurns,
+      // Rollback validation requires the entire prefix, even when editing the last question.
+      const turns = historyWindow.current.get(activeThreadId) && clientRef.current
+        ? await loadThreadHistory(clientRef.current, activeThreadId, false, true) : activeTurns;
+      if (!turns || activeThreadRef.current !== activeThreadId) return;
+      const index = turns.findIndex(t => t.id === turn.id);
+      if (index < 0 || !turns[index].items.some(i => i.id === item.id)) return;
+      setEdit({ threadId: activeThreadId, item, index, turns,
         value: messageParts(item).text });
     },
     change: setEdit,
@@ -1174,6 +1246,15 @@ export function App() {
           threadId={activeThreadId}
           sendSequence={sent.threadId === activeThreadId ? sent.sequence : 0}
           turns={activeTurns}
+          older={historyWindow.current.get(activeThreadId) ? {
+            status: historyStatus[activeThreadId],
+            fill: () => { if (effectiveConnected) void fillViewport(activeThreadId); },
+            load: () => {
+              const client = clientRef.current;
+              if (client && effectiveConnected && historyStatus[activeThreadId] !== 'loading')
+                void loadThreadHistory(client, activeThreadId, false, true);
+            },
+          } : undefined}
           historyNotice={historyStatus[activeThreadId] === 'error'
             ? <button onClick={() => void handleSelectThread(activeThreadId)}>{tr('core.retryLoad')}</button>
             : historyStatus[activeThreadId] === 'loading' || !timeline
