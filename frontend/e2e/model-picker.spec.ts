@@ -424,6 +424,7 @@ test('resume events keep thread titles stable and explicit renames still apply',
 })
 
 test('composer shows first visible text latency and streamed text speed per turn', async ({page})=>{
+  await page.clock.install()
   const {notify,delta}=await openApp(page)
   const speed=page.getByTestId('reply-speed')
   await page.setViewportSize({width:320,height:568})
@@ -431,13 +432,36 @@ test('composer shows first visible text latency and streamed text speed per turn
   await expect(speed).toContainText('首字 —')
   delta()
   await expect(speed).toHaveText(/首字 [\d.]+s · 正文 — token\/s/)
-  await page.waitForTimeout(160)
+  await page.clock.fastForward(200)
   delta()
   await expect(speed).toHaveText(/首字 [\d.]+s · 正文 [\d.]+ token\/s/)
   await expect(speed).toBeInViewport({ratio:0.99})
+  const previous = await speed.innerText()
   notify('turn/completed',{threadId:'test',turn:{id:'a',status:'completed',items:[]}})
   notify('turn/started',{threadId:'test',turn:{id:'next',status:'inProgress',items:[]}})
-  await expect(speed).toHaveText('首字 — · 正文 — token/s')
+  const rate = previous.split('正文 ')[1]
+  await page.clock.fastForward(1200)
+  await expect(speed).toHaveText(previous)
+  const next = (delta:string) => notify('item/agentMessage/delta',{
+    threadId:'test',turnId:'next',itemId:'second',delta,
+  })
+  next('hello')
+  await expect(speed).not.toHaveText(previous)
+  await expect(speed).toContainText('正文 '+rate)
+  await page.clock.fastForward(500)
+  next(' more'.repeat(100))
+  await page.clock.fastForward(1500)
+  next(' text'.repeat(200))
+  await expect(speed).toContainText('正文 '+rate)
+  await page.clock.fastForward(1200)
+  await expect(speed).not.toContainText('正文 '+rate)
+  const updated = await speed.innerText()
+  next(' end')
+  notify('turn/completed',{threadId:'test',turn:{id:'next',status:'completed',items:[]}})
+  await page.clock.fastForward(1500)
+  await expect(speed).toHaveText(updated)
+  await page.clock.fastForward(1700)
+  await expect(speed).not.toHaveText(updated)
 })
 
 test('composer status switches default on, collapse the row and persist', async ({page})=>{
