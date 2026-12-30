@@ -34,7 +34,9 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
   const detail = side.current !== null;
   const canSend = props.connected && !side.busy && !side.loading && !side.running && !!side.draft.trim();
   const send = async () => {
-    if (canSend && await side.send(side.draft.trim())) setSequence(n => n + 1);
+    if (!canSend) return;
+    field.current?.focus({ preventScroll: true });
+    if (await side.send(side.draft.trim())) setSequence(n => n + 1);
   };
   const closePanel = () => {
     setDeleting(null);
@@ -210,7 +212,7 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
                     onClick={() => void side.stop()}><Square size={15} fill="currentColor" /></button> :
                   <button aria-label={t('input.sideSend')} disabled={!canSend}
                     className="grid size-10 shrink-0 place-items-center rounded-full bg-sky-500 text-slate-950 disabled:opacity-40"
-                    onClick={() => void send()}><Send size={18} /></button>}
+                    onMouseDown={event => event.preventDefault()} onClick={() => void send()}><Send size={18} /></button>}
               </div>
             </div>
           </>}

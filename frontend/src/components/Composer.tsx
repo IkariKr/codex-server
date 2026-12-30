@@ -165,6 +165,7 @@ export function Composer({
   const uploading = attachments.some(item => !item.uploaded && !item.error);
   const hasDraft = !!text.trim() || attachments.length > 0;
   const incomplete = attachments.some(item => !item.uploaded);
+  const [restoringQueue, setRestoringQueue] = useThreadValue(threadId, false);
   const [sending, setSending] = useThreadValue(threadId, false);
   const [errorText, setErrorText] = useThreadValue<string | null>(threadId, null);
   const composingRef = useRef(false);
@@ -285,6 +286,7 @@ export function Composer({
     if (text || attachments.length) throw new Error(t('queue.draft'));
     if (inputDisabled || sending) return;
     const field = textarea.current;
+    setRestoringQueue(true);
     setSending(true);
     try {
       await messages.mutate('remove', {id});
@@ -300,6 +302,7 @@ export function Composer({
         field.setSelectionRange(draft.text.length, draft.text.length);
       });
     } finally {
+      setRestoringQueue(false);
       setSending(false);
     }
   }
@@ -307,6 +310,8 @@ export function Composer({
   const handleSubmit = async () => {
     const trimmed = text.trim();
     if ((!trimmed && attachments.length === 0) || inputDisabled || sending || incomplete) return;
+    // Focus during the user gesture, never on async completion: the user may have moved on.
+    textarea.current?.focus({ preventScroll: true });
     const command = trimmed.includes('「') ? null : parseCommand(trimmed);
     if (command && command.key !== 'plan' && command.key !== 'skills' && queuing) return setErrorText(t('input.wait'));
     if (command?.key === 'skills') {
@@ -522,7 +527,8 @@ export function Composer({
                 data-thread={threadId || undefined}
                 rows={1}
                 value={text}
-                disabled={editorDisabled || sending}
+                disabled={editorDisabled}
+                readOnly={restoringQueue}
                 onPaste={event => {
                   const files = transferFiles(event.clipboardData);
                   if (!files.length) return;
@@ -595,6 +601,7 @@ export function Composer({
                 <button key="send"
                   type="button"
                   disabled={inputDisabled || sending || incomplete || !hasDraft}
+                  onMouseDown={event => event.preventDefault()}
                   onClick={() => void handleSubmit()}
                   data-testid={queuing ? 'queue-add' : undefined}
                   title={queuing ? t('queue.add') : t('input.send')}

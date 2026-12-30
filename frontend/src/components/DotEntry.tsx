@@ -239,6 +239,7 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
  }
  async function submit(){
   if(invalid||uploads.busy||!d.connected||d.pending||d.searching||view?.History)return
+  field.current?.focus({preventScroll:true})
   if(uploads.files.length){
    bottom()
    if(await uploads.send(draft.trim())){
@@ -316,7 +317,7 @@ function Workspace({d,open,close,profile,save}:{d:ReturnType<typeof useDot>,open
   {uploads.picker}
  <textarea readOnly={uploads.busy} onPaste={e=>{if(e.clipboardData.files.length){e.preventDefault();uploads.add(e.clipboardData.files)}}} rows={1} ref={field} placeholder={t('dot.input').replace('dot',()=>name)} value={draft} onChange={e=>edit(e.target.value)}
  onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&window.matchMedia('(pointer:fine)').matches){e.preventDefault();submit()}}}/>
- <button type="submit" disabled={uploads.busy||!d.connected||d.searching||!!d.pending||(!draft.trim()&&!uploads.files.length)||invalid} aria-label={t(uploads.busy?'dot.sending':'dot.send')}>
+ <button type="submit" onMouseDown={e=>e.preventDefault()} disabled={uploads.busy||!d.connected||d.searching||!!d.pending||(!draft.trim()&&!uploads.files.length)||invalid} aria-label={t(uploads.busy?'dot.sending':'dot.send')}>
  {uploads.busy?<span className="size-4 rounded-full border-2 border-white border-t-transparent motion-safe:animate-spin"/>:<ArrowUp size={21}/>}</button>
  </form>}
  </footer></>}

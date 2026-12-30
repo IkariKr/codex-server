@@ -2,7 +2,7 @@ import { test, expect, type Page, type WebSocketRoute } from '@playwright/test'
 
 type Item = {id: string; state: string; params: unknown; draft: {text: string}}
 
-async function openQueue(page: Page) {
+async function openQueue(page: Page, delivery?: Promise<void>) {
   const thread = {id: 'demo', preview: 'Queue demo', cwd: '/demo', status: {type: 'active'},
     turns: [{id: 'current', status: 'inProgress', items: [{type: 'agentMessage', id: 'reply', text: 'working'}]}], updatedAt: 1700000000}
   const other = {...thread, id: 'other', preview: 'Idle chat', status: {type: 'idle'}, turns: []}
@@ -37,7 +37,7 @@ async function openQueue(page: Page) {
   })
   await page.routeWebSocket('**/api/ws', ws => {
     socket = ws
-    ws.onMessage(raw => {
+    ws.onMessage(async raw => {
       const {id, method, params} = JSON.parse(raw.toString())
       let result: unknown = {data: []}
       switch (method) {
@@ -55,6 +55,7 @@ async function openQueue(page: Page) {
           result = params.threadId === other.id ? {...queue, threadId: other.id, items: []} : queue
           break
         case 'queue/add':
+          if (delivery) await delivery
           if (failAdd) {
             failAdd = false
             ws.send(JSON.stringify({kind: 'rpc_result', id, error: {code: -32000, message: 'queue unavailable'}}))
@@ -106,7 +107,9 @@ test('running turns queue from Enter and send; steer a chosen item, edit to tail
   await input.fill('first')
   await input.press('Enter')
   await expect(rows.first()).toContainText('first')
+  await expect(input).toBeFocused()
   await enqueue('second')
+  await expect(input).toBeFocused()
   await enqueue('third')
   expect(direct).toEqual([])
   expect(new Set(queue.items.map(item => item.id)).size).toBe(3)
@@ -344,4 +347,36 @@ test('inline quotes wrap and scroll with the native input, survive reload and co
   await expect(input).toHaveValue('乙')
   await input.clear()
   await expect(ink).toHaveCount(0)
+})
+
+test('touch submission keeps the keyboard target and permits typing before acknowledgement', async ({page}) => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const {input,add,rows,queue} = await openQueue(page,gate)
+  await input.fill('第一条')
+  await input.evaluate(el => el.addEventListener('blur', () => el.setAttribute('data-blurred','yes')))
+  await add.tap()
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue('')
+  await page.keyboard.insertText('第二条')
+  await expect(input).toHaveValue('第二条')
+  await expect(add).toBeDisabled()
+  release()
+  await expect(rows.first()).toContainText('第一条')
+  await expect(input).toBeFocused()
+  await expect(input).not.toHaveAttribute('data-blurred','yes')
+  await expect(input).toHaveValue('第二条')
+  expect(queue.items).toHaveLength(1)
+})
+
+test('normal desktop send keeps focus for the next message', async ({page}) => {
+  await page.setViewportSize({width:1280,height:800})
+  const {input,direct} = await openQueue(page)
+  await page.locator('[data-thread-id="other"]:visible').first().click()
+  await input.fill('normal')
+  await page.locator('[data-composer] button[title="发送"]').click()
+  await expect.poll(()=>direct).toEqual(['turn/start'])
+  await expect(input).toBeFocused()
+  await page.keyboard.insertText('next')
+  await expect(input).toHaveValue('next')
 })
