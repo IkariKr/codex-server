@@ -86,7 +86,7 @@ export default {
   'queue.paused': ['已暂停', '已暫停', 'Paused'],
   'queue.stopped': ['任务已停止', '工作已停止', 'Task stopped'],
   'queue.failed': ['任务执行失败', '工作執行失敗', 'Task failed'],
-  'queue.restart': ['服务已重启', '服務已重新啟動', 'Server restarted'],
+  'queue.identity': ['无法确认 API 密钥是否与之前相同', '無法確認 API 金鑰是否與之前相同', 'Cannot verify that the API key is unchanged'],
   'queue.uncertain': ['发送结果未知，请先核对会话，避免重复发送。', '傳送結果未知，請先核對對話，避免重複傳送。', 'Delivery unknown. Check the chat before resuming to avoid duplicates.'],
   'queue.unavailable': ['暂时无法发送', '暫時無法傳送', 'Sending unavailable'],
   'queue.attachment': ['附件不可用，请重新上传', '附件無法使用，請重新上傳', 'Attachment unavailable. Upload it again.'],

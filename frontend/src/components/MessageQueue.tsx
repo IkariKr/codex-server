@@ -4,7 +4,7 @@ import { t } from '../i18n';
 import type { MessageQueueState, QueueItem } from '../messageQueue';
 
 const reasons = {
-  stopped: 'queue.stopped', failed: 'queue.failed', restart: 'queue.restart',
+  stopped: 'queue.stopped', failed: 'queue.failed', identity: 'queue.identity',
   uncertain: 'queue.uncertain', unavailable: 'queue.unavailable',
   attachment: 'queue.attachment', archived: 'queue.archived',
 } as const;

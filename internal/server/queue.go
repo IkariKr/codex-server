@@ -69,9 +69,20 @@ type messageQueue struct {
 }
 
 func newMessageQueue(dir string, hub queueHub, notify func(json.RawMessage)) *messageQueue {
+	return openMessageQueue(dir, hub, notify, true)
+}
+
+func openMessageQueue(dir string, hub queueHub, notify func(json.RawMessage), verified bool) *messageQueue {
 	ctx, cancel := context.WithCancel(context.Background())
 	q := &messageQueue{dir: dir, hub: hub, notify: notify, ctx: ctx, cancel: cancel, lanes: make(map[string]*queueLane)}
-	q.loadErr = q.load()
+	q.loadErr = q.load(verified)
+	if q.loadErr == nil {
+		q.mu.Lock()
+		for _, l := range q.lanes {
+			q.kick(l)
+		}
+		q.mu.Unlock()
+	}
 	q.wg.Add(1)
 	go q.recoverMissedEvents()
 	return q
@@ -88,7 +99,7 @@ func (q *messageQueue) file(id string) string {
 	return filepath.Join(q.dir, fmt.Sprintf("%x.json", sha256.Sum256([]byte(id))))
 }
 
-func (q *messageQueue) load() error {
+func (q *messageQueue) load(verified bool) error {
 	entries, err := os.ReadDir(q.dir)
 	if os.IsNotExist(err) {
 		return nil
@@ -110,14 +121,18 @@ func (q *messageQueue) load() error {
 			return errors.New("invalid saved queue")
 		}
 		if len(r.Items) > 0 {
-			if !r.Paused {
-				r.Reason = "restart"
+			// Only undo the automatic pause written by older versions. Keep
+			// genuine stops and failures, and never replay an unconfirmed send.
+			if r.Reason == "restart" {
+				r.Paused, r.Reason = false, ""
 			}
-			r.Paused = true
+			if !verified && !r.Paused {
+				r.Paused, r.Reason = true, "identity"
+			}
 			for i := range r.Items {
-				if r.Items[i].State == "sending" {
+				if r.Items[i].State != "waiting" {
 					r.Items[i].State = "waiting"
-					r.Reason = "uncertain"
+					r.Paused, r.Reason = true, "uncertain"
 				}
 			}
 			r.Revision++
@@ -193,8 +208,8 @@ func (q *messageQueue) pause(l *queueLane, reason string) {
 	r.Paused = true
 	r.Reason = reason
 	if q.commit(l, r) != nil {
-		// Never continue in memory after a storage failure. The saved queue
-		// also always loads paused on the next start.
+		// Never continue in memory after a storage failure. An in-flight
+		// delivery on disk is recovered as uncertain.
 		l.queueRecord = r
 		l.Revision++
 		q.emit(l)

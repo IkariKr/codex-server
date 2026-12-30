@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -54,20 +55,28 @@ func newQueueService(hub *appserver.Hub, dir string) *queueService {
 	go func() {
 		defer close(s.done)
 		defer hub.Unsubscribe(sub)
+		// A saved queue must not depend on a browser reconnecting or listing it.
+		_, statErr := os.Stat(filepath.Join(dir, "queues"))
+		if statErr == nil && hub.Status().Connected {
+			s.mu.Lock()
+			_, _ = s.activate(ctx)
+			s.mu.Unlock()
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case env := <-sub.C:
 				s.mu.Lock()
-				if s.queue != nil {
-					if (env.Status != nil && env.Status.Connected || env.Method == "account/updated") && !s.scoped.valid() {
-						// Recheck identity before the scheduler can act on a new connection.
-						if _, err := s.activate(ctx); err != nil {
-							s.mu.Unlock()
-							continue
-						}
+				connected := env.Status != nil && env.Status.Connected || env.Method == "account/updated"
+				if connected && (s.queue != nil || statErr == nil) && (s.scoped == nil || !s.scoped.valid()) {
+					// Recheck identity before the scheduler can act on a new connection.
+					if _, err := s.activate(ctx); err != nil {
+						s.mu.Unlock()
+						continue
 					}
+				}
+				if s.queue != nil {
 					s.queue.observe(env)
 				}
 				s.mu.Unlock()
@@ -145,11 +154,11 @@ func (s *queueService) activate(ctx context.Context) (*messageQueue, error) {
 		h := &scopedQueueHub{Hub: s.hub}
 		h.key.Store(key)
 		s.scope, s.scoped = scope, h
-		s.queue = newMessageQueue(filepath.Join(s.dir, "queues", scope), h, func(snapshot json.RawMessage) {
+		s.queue = openMessageQueue(filepath.Join(s.dir, "queues", scope), h, func(snapshot json.RawMessage) {
 			if h.valid() {
 				h.PublishQueue(snapshot)
 			}
-		})
+		}, identity.Account.Type != "apiKey")
 	} else {
 		s.scoped.key.Store(key)
 	}

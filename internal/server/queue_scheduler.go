@@ -108,7 +108,7 @@ func (q *messageQueue) pending(id string) bool {
 // Caller holds q.mu. Reads run concurrently across threads; each lane
 // has one reconciliation worker and at most one in-flight delivery.
 func (q *messageQueue) kick(l *queueLane) {
-	if l.Paused || len(l.Items) == 0 || l.posting || q.ctx.Err() != nil || !q.hub.Status().Connected {
+	if q.loadErr != nil || l.Paused || len(l.Items) == 0 || l.posting || q.ctx.Err() != nil || !q.hub.Status().Connected {
 		return
 	}
 	if l.checking {

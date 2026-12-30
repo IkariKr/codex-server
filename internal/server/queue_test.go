@@ -219,12 +219,63 @@ func TestQueueRestart(t *testing.T) {
 	h.current.Status = "completed"
 	q = newMessageQueue(dir, h, nil)
 	defer q.close()
-	s := queueTestRPC(t, q, "list", "")
-	if !s.Paused || s.Reason != "restart" || h.count() != 0 || len(s.Items) != 1 {
+	s := queueWait(t, q, func(s queueSnapshot) bool { return len(s.Items) == 0 })
+	if s.Paused || s.Reason != "" || h.count() != 1 {
 		t.Fatal(s)
 	}
-	queueTestRPC(t, q, "resume", "")
+}
+
+func TestQueueRestartWhileActive(t *testing.T) {
+	h := &queueTestHub{current: queueTurn{"origin", "inProgress"}}
+	dir := t.TempDir()
+	q := newMessageQueue(dir, h, nil)
+	queueTestRPC(t, q, "add", "1")
+	queueTestRPC(t, q, "add", "2")
+	q.close()
+	q = newMessageQueue(dir, h, nil)
+	defer q.close()
+	if s := queueTestRPC(t, q, "list", ""); s.Paused || len(s.Items) != 2 || h.count() != 0 {
+		t.Fatal(s)
+	}
+	h.finish(q, "completed")
+	queueWait(t, q, func(s queueSnapshot) bool { return len(s.Items) == 1 && s.Items[0].ID == "2" })
+	h.finish(q, "completed")
 	queueWait(t, q, func(s queueSnapshot) bool { return len(s.Items) == 0 })
+	if h.count() != 2 {
+		t.Fatal(h.count())
+	}
+}
+
+func TestQueueRestartReasons(t *testing.T) {
+	for _, tc := range []struct {
+		reason   string
+		verified bool
+		want     string
+	}{
+		{"restart", true, ""}, {"stopped", true, "stopped"}, {"failed", true, "failed"},
+		{"uncertain", true, "uncertain"}, {"", false, "identity"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			dir := t.TempDir()
+			h := &queueTestHub{current: queueTurn{"origin", "inProgress"}}
+			q := newMessageQueue(dir, h, nil)
+			queueTestRPC(t, q, "add", "1")
+			q.close()
+			r := q.lanes["t"].queueRecord
+			r.Paused, r.Reason = tc.reason != "", tc.reason
+			if err := q.save(r); err != nil {
+				t.Fatal(err)
+			}
+			h.current.Status = "completed"
+			q = openMessageQueue(dir, h, nil, tc.verified)
+			defer q.close()
+			if tc.want == "" {
+				queueWait(t, q, func(s queueSnapshot) bool { return len(s.Items) == 0 })
+			} else if s := queueTestRPC(t, q, "list", ""); !s.Paused || s.Reason != tc.want || h.count() != 0 {
+				t.Fatal(s)
+			}
+		})
+	}
 }
 
 func TestQueueLostAcknowledgement(t *testing.T) {
