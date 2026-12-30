@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import type { CodexWSClient } from './api/client';
 import type { ReadAgent } from './components/AgentSummary';
 import type { UsageState } from './components/ModelUsage';
-import { withQuotes } from './components/QuotePreview';
 import { t } from './i18n';
 import { fastTier, readSelection, saveSelection, selectModel, type Selection } from './modelSelection';
 import { hydrateLive } from './threadSync';
@@ -78,7 +77,6 @@ export function useSideChat(props: SideChatProps, open: boolean) {
   const { client, connected, parent, models, initialSelection, timelines, setTimelines } = props;
   const [history, setHistory] = useState<ThreadSummary[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
-  const [citations, setCitations] = useState<Record<string, string[]>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [choices, setChoices] = useState<Record<string, Selection>>({});
   const [busy, setBusy] = useState(false);
@@ -95,8 +93,6 @@ export function useSideChat(props: SideChatProps, open: boolean) {
   const key = current ?? '';
   const turns = timelines[key] ?? [];
   const active = [...turns].reverse().find(turn => turn.status === 'inProgress');
-  const quotes = citations[key] ?? [];
-  const setQuotes = (next: string[]) => setCitations(prev => ({ ...prev, [key]: next }));
   const draft = drafts[key] ?? '';
   const setDraft = (value: string) => setDrafts(prev => ({ ...prev, [key]: value }));
   const saved = choices[key] ?? (key ? readSelection(key) : initialSelection);
@@ -180,7 +176,7 @@ export function useSideChat(props: SideChatProps, open: boolean) {
   }
 
   async function send(text: string) {
-    const question = withQuotes(quotes, text.trim());
+    const question = text.trim();
     if (!question || current === null || active || loading || (key && ready.current !== key)) return false;
     return run(async api => {
       let id = key;
@@ -193,7 +189,6 @@ export function useSideChat(props: SideChatProps, open: boolean) {
         id = child.id;
         ready.current = id;
         setCurrent(id);
-        setCitations(prev => ({ ...prev, '': [], [id]: prev[''] ?? [] }));
         setDrafts(prev => ({ ...prev, '': '', [id]: prev[''] ?? text }));
         setChoices(prev => ({ ...prev, [id]: selection }));
         saveSelection(id, selection);
@@ -211,7 +206,6 @@ export function useSideChat(props: SideChatProps, open: boolean) {
       });
       if (!turn?.id) throw new Error(t('core.rpcError'));
       setTimelines(prev => ({ ...prev, [id]: ensureTurn(prev[id] ?? [], turn.id, turn) }));
-      setCitations(prev => prev[id] === quotes ? { ...prev, [id]: [] } : prev);
       setDrafts(prev => prev[id] === draft ? { ...prev, [id]: '' } : prev);
     });
   }
@@ -239,5 +233,5 @@ export function useSideChat(props: SideChatProps, open: boolean) {
   }
 
   return { history, current, turns, loading, busy, running: !!active, error, selection,
-    setSelection, select, remove, send, stop, draft, setDraft, quotes, setQuotes, reload };
+    setSelection, select, remove, send, stop, draft, setDraft, reload };
 }

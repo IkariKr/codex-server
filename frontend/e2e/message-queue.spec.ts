@@ -28,7 +28,7 @@ async function openQueue(page: Page) {
     queue.reason = 'stopped'
     publish()
   }
-  await page.addInitScript(() => localStorage.setItem('codex-server.last-thread','demo'))
+  await page.addInitScript(() => { if (!localStorage.getItem('codex-server.last-thread')) localStorage.setItem('codex-server.last-thread','demo') })
   await page.route(/^https?:\/\/[^/]+\/api\//, route => route.fulfill({json: {authEnabled: false, configured: false, projects: [], assignments: {}}}))
   await page.route('**/api/upload', route => {
     uploads++
@@ -266,4 +266,63 @@ test('desktop composer accepts dropped files and pasted screenshots without repl
     {type:'localImage',path:'/uploads/image.png'},
     {type:'text',text:'keep this\n[attached file: /uploads/notes.txt]\n[attached file: /uploads/config.json]'},
   ]})
+})
+
+test('refresh restores separate drafts and uploaded files without resending or reuploading', async ({page}) => {
+  const {input,add,queue,uploads,direct,rejectNextAdd} = await openQueue(page)
+  async function select(id: string) {
+    await page.getByRole('button',{name:'打开会话列表'}).click()
+    await page.locator('[data-thread-id="'+id+'"]:visible').first().click()
+    await expect(input).toHaveAttribute('data-thread',id)
+  }
+  const body = '  未发送的文字\n第二行  '
+  await input.fill(body)
+  await page.locator('[data-composer] input[type=file]').setInputFiles({name:'notes.txt', mimeType:'text/plain', buffer:Buffer.from('hello')})
+  await expect(add).toBeEnabled()
+  await select('other')
+  await expect(input).toHaveValue('')
+  await input.fill('另一条草稿')
+  await page.reload()
+  await expect(input).toHaveValue('另一条草稿')
+  await input.clear()
+  await page.reload()
+  await expect(input).toHaveAttribute('data-thread','other')
+  await expect(input).toHaveValue('')
+  await select('demo')
+  await expect(input).toHaveValue(body)
+  await expect(page.getByText('notes.txt',{exact:true})).toBeVisible()
+  expect(direct).toEqual([])
+  expect(queue.items).toHaveLength(0)
+  rejectNextAdd()
+  await add.click()
+  await expect(input).toHaveValue(body)
+  await page.reload()
+  await expect(input).toHaveValue(body)
+  await add.click()
+  await expect.poll(()=>queue.items.length).toBe(1)
+  await page.reload()
+  await expect(input).toHaveAttribute('data-thread','demo')
+  await expect(input).toHaveValue('')
+  expect(uploads()).toBe(1)
+})
+
+test('inline quotes wrap and scroll with the native input, survive reload and allow partial deletion', async ({page}) => {
+  const {input} = await openQueue(page)
+  const body = '开头❝第一段❞中间❝' + '一段会换行的中文和 abc 123。'.repeat(150) + '❞末尾'
+  await input.fill(body)
+  await page.reload()
+  await expect(input).toHaveValue(body)
+  const ink = page.locator('[data-composer] .quote-ink')
+  await expect(ink.locator('span')).toHaveCount(2)
+  await input.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect.poll(() => input.evaluate(el => {
+    const mirror = el.previousElementSibling!
+    return Math.max(Math.abs(mirror.scrollTop - el.scrollTop),Math.abs(mirror.scrollHeight - el.scrollHeight))
+  })).toBeLessThan(3)
+  await input.focus()
+  await input.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(3,5))
+  await input.press('Backspace')
+  await expect(ink.locator('span').first()).toHaveText('❝段❞')
+  await input.clear()
+  await expect(ink).toHaveCount(0)
 })

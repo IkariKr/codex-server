@@ -1,4 +1,4 @@
-import { QuotePreview, withQuotes } from './QuotePreview';
+import { QuoteInk, insertQuote } from './QuoteInk';
 import type { QuoteAction } from './SelectionActions';
 import { BranchLabel } from './BranchLabel';
 import { usePrediction } from './usePrediction'
@@ -16,7 +16,8 @@ import { Box, Target, ListChecks, Shrink } from 'lucide-react';
 import { ContextMeter } from './ContextMeter';
 import type { ContextUsage } from '../contextUsage';
 import { AttachmentStrip, type DraftAttachment } from './AttachmentStrip';
-import { useImperativeHandle, useLayoutEffect, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { readDraft, saveDraft } from '../composerDraft';
+import { useMemo, useImperativeHandle, useLayoutEffect, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ListPlus, Paperclip, Send, Square, Upload, X } from 'lucide-react';
 import type { ModelInfo, UploadedAttachment } from '../types';
 import { uploadAttachment, UnauthorizedError } from '../api/client';
@@ -38,6 +39,13 @@ function useThreadValue<T>(threadId: string | null, initial: T) {
     return new Map(prev).set(threadId, value);
   });
   return [values.get(threadId) ?? initial, set] as const;
+}
+
+function restoredAttachment(uploaded: UploadedAttachment): DraftAttachment {
+  return {
+    uploaded,
+    preview: uploaded.isImage ? '/api/uploads/' + encodeURIComponent(uploaded.id) + '/' + encodeURIComponent(uploaded.filename) : undefined,
+  };
 }
 
 interface Props {
@@ -81,8 +89,9 @@ export function Composer({
   onInterrupt,
   onUnauthorized,
 }: Props) {
-  const [quotes, setQuotes] = useThreadValue<string[]>(threadId, []);
-  const [text, setText] = useThreadValue(threadId, '');
+  const restored = useMemo(() => readDraft(threadId), [threadId]);
+  const restoredFiles = useMemo(() => restored.files.map(restoredAttachment), [restored]);
+  const [text, setText] = useThreadValue(threadId, restored.text);
   const prefs = usePreferences()
   const queuing = (isTurnActive && !prefs.steer) || (!isTurnActive && !!messages.queue?.items.length);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -147,14 +156,14 @@ export function Composer({
       el.removeEventListener('scroll', show);
     };
   }, [threadId]);
-  const [attachments, setAttachments] = useThreadValue<DraftAttachment[]>(threadId, []);
+  const [attachments, setAttachments] = useThreadValue<DraftAttachment[]>(threadId, restoredFiles);
   const previews = useRef(new Set<string>());
   useEffect(() => {
     const urls = previews.current;
     return () => urls.forEach(url => URL.revokeObjectURL(url));
   }, []);
   const uploading = attachments.some(item => !item.uploaded && !item.error);
-  const hasDraft = quotes.length > 0 || !!text.trim() || attachments.length > 0;
+  const hasDraft = !!text.trim() || attachments.length > 0;
   const incomplete = attachments.some(item => !item.uploaded);
   const [sending, setSending] = useThreadValue(threadId, false);
   const [errorText, setErrorText] = useThreadValue<string | null>(threadId, null);
@@ -175,12 +184,20 @@ export function Composer({
 
   const {prediction, discard} = usePrediction(client, threadId,
     prefs.predictions && !inputDisabled && !sending && !text && !attachments.length && !messages.queue?.items.length);
-  const suggestion = !quotes.length && !isTurnActive && prediction;
+  const suggestion = !isTurnActive && prediction;
   const [caret, setCaret] = useState(0);
   const [dismissed, dismiss] = useState(false);
   const [index, highlight] = useState(0);
   const [catalog, setCatalog] = useState<{ cwd?: string; skills: Skill[] }>();
-  const [chosen, choose] = useThreadValue<Skill[]>(threadId, []);
+  const [chosen, choose] = useThreadValue<Skill[]>(threadId, restored.skills);
+  // The visible input clears optimistically. Keep the last saved draft until acknowledgement.
+  useLayoutEffect(() => {
+    if (sending) return;
+    saveDraft(threadId, {
+      text, skills: chosen,
+      files: attachments.flatMap(item => item.uploaded ? [item.uploaded] : []),
+    });
+  }, [threadId, text, chosen, attachments, sending]);
   const [notice, setNotice] = useState('');
   const token = !dismissed && !inputDisabled && !sending && shortcut(text, caret);
   const visible = !!token;
@@ -215,6 +232,13 @@ export function Composer({
   }, [index, visible]);
 
   // Restore the caret in the same commit, before the user can type again.
+  // Selecting a message can reset the native textarea selection to zero.
+  const insertion = useRef<{ threadId: string | null; text: string; selectionStart: number; selectionEnd: number } | null>(null);
+  function rememberSelection(field: HTMLTextAreaElement) {
+    const { selectionStart, selectionEnd } = field;
+    insertion.current = { threadId, text: field.value, selectionStart, selectionEnd };
+    setCaret(selectionStart);
+  }
   const pendingCaret = useRef<{ threadId: string | null; pos: number } | null>(null);
   useLayoutEffect(() => {
     const pending = pendingCaret.current;
@@ -225,10 +249,13 @@ export function Composer({
   });
 
   useImperativeHandle(quoteRef, () => (selected: string) => {
-    setQuotes(prev => [...prev, selected]);
-    setCaret(text.length);
+    const range = insertion.current;
+    const { value, pos } = insertQuote(text, selected, range?.threadId === threadId && range.text === text ? range : null);
+    insertion.current = { threadId, text: value, selectionStart: pos, selectionEnd: pos };
+    setText(value);
+    setCaret(pos);
     dismiss(true);
-    pendingCaret.current = {threadId, pos: text.length};
+    pendingCaret.current = {threadId, pos};
     textarea.current?.focus({ preventScroll: true });
   });
 
@@ -255,17 +282,14 @@ export function Composer({
 
   const lastEnqueue = useRef<{draft: string; id: string} | undefined>(undefined);
   async function editQueued({id, draft}: QueueItem) {
-    if (quotes.length || text || attachments.length) throw new Error(t('queue.draft'));
+    if (text || attachments.length) throw new Error(t('queue.draft'));
     if (inputDisabled || sending) return;
     const field = textarea.current;
     setSending(true);
     try {
       await messages.mutate('remove', {id});
       setText(draft.text);
-      setAttachments((draft.attachments || []).map(uploaded => ({
-        uploaded,
-        preview: uploaded.isImage ? '/api/uploads/' + encodeURIComponent(uploaded.id) + '/' + encodeURIComponent(uploaded.filename) : undefined,
-      })));
+      setAttachments((draft.attachments || []).map(restoredAttachment));
       choose((draft.skills || []).map(skill => ({ ...skill, enabled: true, description: '' })));
       onSelectionChange(draft.selection);
       onModeChange(draft.mode);
@@ -282,8 +306,8 @@ export function Composer({
 
   const handleSubmit = async () => {
     const trimmed = text.trim();
-    if ((!quotes.length && !trimmed && attachments.length === 0) || inputDisabled || sending || incomplete) return;
-    const command = quotes.length ? null : parseCommand(trimmed);
+    if ((!trimmed && attachments.length === 0) || inputDisabled || sending || incomplete) return;
+    const command = trimmed.includes('❝') ? null : parseCommand(trimmed);
     if (command && command.key !== 'plan' && command.key !== 'skills' && queuing) return setErrorText(t('input.wait'));
     if (command?.key === 'skills') {
       setText('@' + command.arg); setCaret(command.arg.length + 1); dismiss(false); textarea.current?.focus(); return;
@@ -298,21 +322,22 @@ export function Composer({
     setSending(true);
     setText('');
     setErrorText(null);
-    setQuotes([]);
     const currentAttachments = attachments;
     try {
       if (command?.key === 'compact') {
         await rpc('thread/compact/start', {threadId});
+        saveDraft(threadId);
         setNotice(t('input.requested'));
         return;
       }
       if (command?.key === 'goal') {
         const { goal } = await rpc<{goal?: {objective:string}}>(command.arg ? 'thread/goal/set' : 'thread/goal/get',
           command.arg ? {threadId, origin:'user', objective:command.arg, status:'active'} : {threadId});
+        saveDraft(threadId);
         setNotice(goal ? t('input.goalNow', { goal: goal.objective }) : t('input.noGoal'));
         return;
       }
-      const body = withQuotes(quotes, command?.arg || trimmed);
+      const body = command?.arg || trimmed;
       const files = currentAttachments.map(item => item.uploaded!);
       const skills = referencedSkills(command?.arg || trimmed, chosen);
       const plan = command?.key === 'plan';
@@ -326,13 +351,13 @@ export function Composer({
         enqueueId = lastEnqueue.current.id;
       }
       await onSend(body, files, skills, plan, enqueueId);
+      saveDraft(threadId);
       lastEnqueue.current = undefined;
       choose([]);
       currentAttachments.forEach(releasePreview);
       setAttachments([]);
     } catch (err) {
       // Keep any selection added while the send was awaiting acknowledgement.
-      setQuotes(next => [...quotes, ...next]);
       setText(next => next ? text + '\n' + next : text);
       setErrorText(err instanceof Error ? err.message : t('input.sendFail'));
     } finally {
@@ -484,7 +509,6 @@ export function Composer({
                 }}
               />
             )}
-            <QuotePreview quotes={quotes} onChange={setQuotes} />
             <div className="relative mx-2 flex min-w-0">
               {suggestion && <button type="button" tabIndex={-1} data-testid="prediction"
                 title={locale === 'en' ? 'Tap or press Tab to use suggestion' : locale === 'zh-TW' ? '點按或按 Tab 採用建議' : '点击或按 Tab 采用建议'}
@@ -492,6 +516,7 @@ export function Composer({
                 className="absolute inset-y-0 left-0 max-w-[85%] truncate text-left text-sm text-slate-400">
                 {suggestion}
               </button>}
+              <QuoteInk field={textarea} text={text} />
               <textarea
                 ref={textarea}
                 data-thread={threadId || undefined}
@@ -506,14 +531,18 @@ export function Composer({
                 }}
                 onChange={(e) => {
                   setText(e.target.value);
-                  setCaret(e.target.selectionStart);
+                  rememberSelection(e.currentTarget);
                   dismiss(false); highlight(0); setNotice('');
                   if (errorText) setErrorText(null);
                 }}
                 aria-autocomplete="list"
                 aria-controls={options.length ? 'quick-actions' : undefined}
                 aria-activedescendant={options[index] ? 'quick-' + index : undefined}
-                onSelect={e => setCaret(e.currentTarget.selectionStart)}
+                onSelect={e => {
+                  const node = document.getSelection()?.anchorNode;
+                  if (!node || !e.currentTarget.closest('[data-chat-column]')?.querySelector('[data-chat-history]')?.contains(node))
+                    rememberSelection(e.currentTarget);
+                }}
                 onKeyDown={handleKeyDown}
                 onCompositionStart={() => {
                   composingRef.current = true;

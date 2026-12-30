@@ -200,3 +200,20 @@ html .prose-codex .md-preview.md-clipped:not(.md-at-end) {
   overflow: clip;
   mask-image: linear-gradient(black 76%, transparent);
 }
+
+.quote-ink {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.quote-ink span { color: #69abe0; }
+html.light .quote-ink span { color: #2175ae; }
+.quote-ink + textarea { -webkit-text-fill-color: transparent; caret-color: currentColor; }
+@media (forced-colors: active) {
+  .quote-ink { display: none; }
+  .quote-ink + textarea { -webkit-text-fill-color: currentColor; }
+}

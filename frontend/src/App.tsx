@@ -1,3 +1,4 @@
+import { clearDrafts } from './composerDraft';
 import { useReplySpeed } from './useReplySpeed';
 import { useMessageQueue, type QueueDraft } from './messageQueue';
 import { SettingsSheet, readDefaults } from './components/SettingsSheet'
@@ -1199,6 +1200,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => void logout().then(() => {
+                  clearDrafts();
                   rememberThread(null);
                   window.location.reload();
                 })}

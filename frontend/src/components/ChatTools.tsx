@@ -1,4 +1,4 @@
-import { QuotePreview } from './QuotePreview';
+import { QuoteInk, insertQuote } from './QuoteInk';
 import type { QuoteAction } from './SelectionActions';
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -21,6 +21,7 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
 
   const side = useSideChat(props, open);
   const field = useRef<HTMLTextAreaElement>(null);
+  const pendingCaret = useRef<number | null>(null);
   const [quote, setQuote] = useState('');
   useImperativeHandle(props.quoteRef, () => (text: string) => {
     setQuote(text);
@@ -30,7 +31,7 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
   const [deleting, setDeleting] = useState<string | null>(null);
   const [sequence, setSequence] = useState(0);
   const detail = side.current !== null;
-  const canSend = props.connected && !side.busy && !side.loading && !side.running && (!!side.draft.trim() || side.quotes.length > 0);
+  const canSend = props.connected && !side.busy && !side.loading && !side.running && !!side.draft.trim();
   const send = async () => {
     if (canSend && await side.send(side.draft.trim())) setSequence(n => n + 1);
   };
@@ -88,10 +89,18 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
       side.select('');
       return;
     }
-    side.setQuotes([...side.quotes, quote]);
+    const { value, pos } = insertQuote(side.draft, quote, null);
+    side.setDraft(value);
+    pendingCaret.current = pos;
     setQuote('');
     field.current?.focus({ preventScroll: true });
-    field.current?.setSelectionRange(side.draft.length, side.draft.length);
+  });
+  useLayoutEffect(() => {
+    const pos = pendingCaret.current;
+    if (pos !== null && !quote && field.current) {
+      field.current.setSelectionRange(pos, pos);
+      pendingCaret.current = null;
+    }
   });
 
   useLayoutEffect(() => {
@@ -174,7 +183,8 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
                 </div>
               </div>}
             <div className="mx-3 my-2 shrink-0 rounded-3xl border border-slate-700 bg-slate-900 p-2">
-              <QuotePreview quotes={side.quotes} onChange={side.setQuotes} />
+              <div className="relative">
+              <QuoteInk field={field} text={side.draft} />
               <textarea ref={field} rows={1} aria-label={t('input.sideChat')} value={side.draft}
                 className="block max-h-[min(24dvh,10rem)] min-h-11 w-full resize-none field-sizing-content bg-transparent px-3 py-2 text-base outline-none placeholder:text-slate-500"
                 placeholder={t(side.current ? 'input.sideFollow' : 'input.sideAsk')}
@@ -185,6 +195,7 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
                     if (!e.repeat) void send();
                   }
                 }} />
+              </div>
               <div className="flex items-center justify-between gap-2 pl-3">
                 <ModelPicker models={props.models} usage={props.usage} selection={side.selection} onChange={side.setSelection} />
                 {side.running ?
