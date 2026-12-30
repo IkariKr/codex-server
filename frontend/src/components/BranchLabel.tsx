@@ -14,9 +14,9 @@ export function BranchLabel({threadId, revision}: {threadId: string; revision: n
         const response = await fetch('/api/git/branch?threadId=' + encodeURIComponent(threadId),
           {signal, cache:'no-store', redirect:'error'});
         const data = response.ok ? await response.json() : null;
-        if (!signal.aborted) setName(typeof data?.branch === 'string' ? data.branch : '');
+        if (!signal.aborted && typeof data?.branch === 'string') setName(data.branch);
       } catch {
-        if (!signal.aborted) setName('');
+        // Keep the last branch for this thread until the next successful read.
       } finally {
         pending = false;
       }

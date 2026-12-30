@@ -1,3 +1,4 @@
+import { ConnectionStatus, useConnectionStatus } from './components/ConnectionStatus';
 import { clearDrafts } from './composerDraft';
 import { useReplySpeed } from './useReplySpeed';
 import { useMessageQueue, type QueueDraft } from './messageQueue';
@@ -47,7 +48,7 @@ type Receipts = Record<string,Receipt>;
 export function App() {
   const [receipts,setReceipts] = useState<Receipts>({});
   const [pins,setPins] = useState<string[]>([]);
-  const [pinError,setPinError] = useState(false);
+
   const pinVersion = useRef(0);
   const [authState, setAuthState] = useState<'loading' | 'login' | 'ready'>('loading');
   const [authEnabled, setAuthEnabled] = useState(false);
@@ -98,6 +99,7 @@ export function App() {
   const [pageError, setPageError] = useState(false);
   const generation = useRef(0);
   const [branchRevision, refreshBranch] = useState(0);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
   const [threadsCursor, setThreadsCursor] = useState<string | null>(null);
@@ -153,11 +155,12 @@ export function App() {
   const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string, subscribe = false, expand = false) => {
     const limit = expand ? 0 : historyWindow.current.get(threadId) ?? 1;
     if (expand && historyReads.current.get(threadId)?.expanding) return;
+    const quiet = !expand && historyWindow.current.has(threadId);
     const token = { changed: false, expanding: expand };
     let loaded = false;
     try {
       historyReads.current.set(threadId, token);
-      setHistoryStatus(prev => ({ ...prev, [threadId]: 'loading' }));
+      if (!quiet) setHistoryStatus(prev => ({ ...prev, [threadId]: 'loading' }));
       // Resume joins the app-server event stream. The Hub is shared by
       // multiple phones, so a tab must never unsubscribe another viewer.
       const read = () => client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: true });
@@ -204,7 +207,8 @@ export function App() {
       if (historyReads.current.get(threadId) === token) {
         historyReads.current.delete(threadId);
         setHistoryStatus(prev => {
-          if (!loaded) return { ...prev, [threadId]: 'error' };
+          if (!loaded && quiet && prev[threadId] !== 'loading') return prev;
+          if (!loaded && !quiet) return { ...prev, [threadId]: 'error' };
           const next = { ...prev };
           delete next[threadId];
           return next;
@@ -258,15 +262,15 @@ export function App() {
       if (client !== clientRef.current || version !== pinVersion.current) return;
       setThreads(prev => mergeThreads(prev, rows));
       setPins(rows.map(row => row.id));
-      setPinError(false);
     } catch {
-      if (client === clientRef.current && version === pinVersion.current) setPinError(true);
+      // Keep the last pin order until focus, refresh or reconnect synchronizes it.
     }
   }, []);
 
-  const loadThreadsAndModels = useCallback(async (client: CodexWSClient) => {
+  const loadThreadsAndModels = useCallback(async (client: CodexWSClient, manual = false) => {
     const version = ++generation.current;
     setLoadingList(true);
+    setRefreshFailed(false);
     setPageError(false);
     try {
       const current = () => client === clientRef.current && version === generation.current;
@@ -276,7 +280,7 @@ export function App() {
         .catch(() => null);
       // Neither the project catalog nor the model picker gates chat restoration.
       void client.rpc<{ data: ModelInfo[] }>('model/list', { limit: 50 }).then(result => {
-        if (current()) setModels(result?.data || []);
+        if (current() && Array.isArray(result?.data)) setModels(result.data);
       }).catch(() => {});
       void fetch('/api/projects', {cache:'no-store',redirect:'error'})
         .then(r => r.ok ? r.json() as Promise<Catalog | null> : null)
@@ -294,7 +298,7 @@ export function App() {
       void refreshPins();
       const archived = archive.then(page => {
         if (!current()) return;
-        if (!page) { setPageError(true); return; }
+        if (!page) return;
         setReceipts(prev => ({...prev,...page.readStates}));
         setArchivedThreads(prev => refreshThreads(prev, page.data));
         setArchivedCursor(page.nextCursor || null);
@@ -325,7 +329,10 @@ export function App() {
       setLanding('ready');
       await archived;
     } catch {
-      if (client === clientRef.current) setLanding('error');
+      if (client === clientRef.current && version === generation.current) {
+        if (startup.current) setLanding('error');
+        else if (manual && wasUpstreamConnectedRef.current) setRefreshFailed(true);
+      }
     } finally {
       if (version === generation.current) setLoadingList(false);
     }
@@ -839,15 +846,9 @@ export function App() {
   };
 
   const effectiveConnected = wsOpen && status.connected;
-  const [showReconnect, setShowReconnect] = useState(false);
-  useEffect(() => {
-    if (effectiveConnected) {
-      setShowReconnect(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setShowReconnect(true), 6000);
-    return () => window.clearTimeout(timer);
-  }, [effectiveConnected]);
+  const connection = useConnectionStatus(authState === 'ready', effectiveConnected, sidebarOpen);
+  const indicator = <ConnectionStatus phase={connection.phase} mobile={!connection.inSidebar}
+    connected={effectiveConnected} socketOpen={wsOpen} reconnect={() => clientRef.current?.reconnect()} />;
   const messages = useMessageQueue(clientRef.current, effectiveConnected, activeThreadId);
   const lastStarted = messages.queue?.lastStarted;
   useEffect(() => {
@@ -1094,7 +1095,7 @@ export function App() {
       <Sidebar models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
         onSettings={()=>setSettingsOpen(true)}
         onOpenSidebar={() => setSidebarOpen(true)}
-        pins={pins} pinError={pinError} receipts={receipts}
+        pins={pins} connection={connection.inSidebar ? indicator : null} receipts={receipts}
         catalog={catalog}
         pageError={pageError}
         newPathModal={newPathModal}
@@ -1103,7 +1104,7 @@ export function App() {
         archivedThreads={archivedThreads}
         activeThreadId={activeThreadId}
         open={sidebarOpen}
-        loading={loadingList}
+        loading={loadingList} initialLoading={landing === 'loading'} refreshFailed={refreshFailed && effectiveConnected}
         hasMoreThreads={Boolean(threadsCursor)}
         hasMoreArchived={Boolean(archivedCursor)}
         waitingUserInputThreadIds={waitingUserInputThreadIds}
@@ -1111,7 +1112,7 @@ export function App() {
         onClose={() => setSidebarOpen(false)}
         onRefresh={() => {
           refreshBranch(n => n + 1);
-          if (clientRef.current) void loadThreadsAndModels(clientRef.current);
+          if (clientRef.current) void loadThreadsAndModels(clientRef.current, true);
         }}
         onLoadMore={(arch) => void handleLoadMore(arch)}
         onSelectThread={(id) => void handleSelectThread(id)}
@@ -1139,6 +1140,7 @@ export function App() {
                 </span>
               )}
             </button>
+            {!connection.inSidebar && indicator}
             <div className="min-w-0">
               <div className="truncate text-sm font-medium text-slate-100">
                 {activeThread
@@ -1154,7 +1156,7 @@ export function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {!effectiveConnected && showReconnect && <span role="status" className="text-xs text-rose-300">{tr('core.reconnect')}</span>}
+
             {activeThread && <ThreadMenu key={activeThread.id} thread={activeThread} turns={activeTurns}
               archived={archivedThreads.some(t => t.id === activeThread.id)}
               pinned={pins.includes(activeThread.id)} unread={!!receipts[activeThread.id]?.firstUnread}
@@ -1222,8 +1224,8 @@ export function App() {
 
         {!activeThreadId ? (
           <main className="flex flex-1 flex-col items-center justify-center gap-4 px-5 text-center">
-            {!effectiveConnected || landing === 'loading' ? (
-              <p role="status" className="animate-pulse text-sm text-slate-400">{effectiveConnected ? tr('core.loading') : tr('core.connectingCodex')}</p>
+            {landing === 'loading' ? (
+              <p role="status" className="animate-pulse text-sm text-slate-400">{tr('core.loading')}</p>
             ) : <>
               <h2 className="text-lg font-semibold">{landing === 'error' ? tr('core.failedLoad') : threads.length || archivedThreads.length ? tr('core.resume') : tr('core.first')}</h2>
               <p className="text-sm text-slate-400">{threads.length || archivedThreads.length ? tr('core.selectHint') : tr('core.firstHint')}</p>

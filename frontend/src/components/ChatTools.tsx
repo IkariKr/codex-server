@@ -140,8 +140,8 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
             <button aria-label={t('input.sideNew')} className={iconButton} disabled={!side.current || side.busy}
               onClick={() => side.select('')}><Plus size={20} /></button>
           </div>}
-          {(!props.connected || side.error) && <div role="alert" className="flex max-h-24 items-center gap-2 overflow-auto px-4 py-2 text-sm text-rose-300">
-            <span className="min-w-0 flex-1 break-words">{props.connected ? side.error : t('core.offline')}</span>
+          {side.error && <div role="alert" className="flex max-h-24 items-center gap-2 overflow-auto px-4 py-2 text-sm text-rose-300">
+            <span className="min-w-0 flex-1 break-words">{side.error}</span>
             {props.connected && <button className="p-2" onClick={side.reload}>{t('core.retry')}</button>}
           </div>}
           {!detail ? <div className="overflow-y-auto overscroll-contain px-4 pb-5">

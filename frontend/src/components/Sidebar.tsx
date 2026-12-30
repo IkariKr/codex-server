@@ -27,7 +27,7 @@ interface Props {
   pageError: boolean;
   threads: ThreadSummary[];
   pins: string[];
-  pinError: boolean;
+  connection: React.ReactNode;
   receipts: Record<string, {firstUnread: unknown}>;
   archivedThreads: ThreadSummary[];
   activeThreadId: string | null;
@@ -35,6 +35,8 @@ interface Props {
   setNewPathModal: (open: boolean) => void;
   open: boolean;
   loading: boolean;
+  initialLoading: boolean;
+  refreshFailed: boolean;
   hasMoreThreads?: boolean;
   hasMoreArchived?: boolean;
   waitingUserInputThreadIds?: Set<string>;
@@ -157,10 +159,10 @@ export function Sidebar({
   onSettings,
   models, catalog, pageError, taskEpoch,
   threads,
-  pins, pinError, receipts, archivedThreads,
+  pins, connection, receipts, archivedThreads,
   activeThreadId,
   newPathModal, setNewPathModal, open,
-  loading,
+  loading, initialLoading, refreshFailed,
   hasMoreThreads,
   hasMoreArchived,
   waitingUserInputThreadIds,
@@ -211,10 +213,10 @@ export function Sidebar({
   const more = showArchived ? hasMoreArchived : hasMoreThreads;
   // Desktop assignments can differ from cwd. Index summaries only while the list is visible.
   useEffect(() => {
-    if (!more || loading || pageError || !onLoadMore || (!open && !window.matchMedia('(min-width: 1024px)').matches)) return;
+    if (taskEpoch == null || !more || loading || pageError || !onLoadMore || (!open && !window.matchMedia('(min-width: 1024px)').matches)) return;
     const timer = window.setTimeout(() => onLoadMore(showArchived), 100);
     return () => window.clearTimeout(timer);
-  }, [open,showArchived,more,loading,pageError,onLoadMore]);
+  }, [open,showArchived,more,loading,pageError,onLoadMore,taskEpoch]);
 
   const { drag } = projects;
   const from = grouped.findIndex(([dir]) => dir === drag?.from);
@@ -241,7 +243,7 @@ export function Sidebar({
         {items.length > limit && <button type="button" className="w-full rounded-lg py-2 text-xs text-sky-400 hover:bg-slate-800"
           onClick={() => setLimits(prev => ({...prev,[limitKey]:limit+10}))}>{tr('core.more')}</button>}
         {!items.length && !more && <p className="px-3 py-1 text-xs text-slate-500">
-          {loading ? tr('core.loading') : key === 'pins' ? tr('core.noPins') : tr('core.empty')}
+          {initialLoading ? tr('core.loading') : key === 'pins' ? tr('core.noPins') : tr('core.empty')}
         </p>}
       </div>
     );
@@ -334,18 +336,19 @@ export function Sidebar({
         }`}
       >
         <div className="flex items-center justify-between border-b border-slate-800/80 px-3.5 py-3">
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-sky-400" />
-            <span className="text-sm font-semibold tracking-tight text-slate-100">Codex Server</span>
+          <div className="flex min-w-0 items-center gap-2">
+            {connection}
+            <span className="truncate text-sm font-semibold tracking-tight text-slate-100">Codex Server</span>
           </div>
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={onRefresh}
-              title={tr('core.refresh')}
+              title={tr(refreshFailed ? 'core.retryLoad' : 'core.refresh')}
+              disabled={taskEpoch == null}
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-4 w-4 ${refreshFailed ? 'text-amber-400' : initialLoading ? 'animate-spin' : ''}`} />
             </button>
             <button
               type="button"
@@ -407,24 +410,23 @@ export function Sidebar({
         <div ref={projects.list} className="flex-1 overflow-y-auto px-2 py-2">
           {(showArchived ? !grouped.length : searching && !recent.length) && (
             <div className="px-3 py-8 text-center text-xs text-slate-500">
-              {loading ? tr('core.loading') : tr('core.none')}
+              {initialLoading ? tr('core.loading') : tr('core.none')}
             </div>
           )}
 
           {showArchived ? folders : <>
             {(!searching || pinned.length > 0) && <Section {...section('pins')}>
-              {pinError && <button onClick={onRefresh} className="px-4 py-2 text-xs text-amber-300">{tr('core.pinSyncError')}</button>}
-              {(!pinError || pinned.length > 0) && renderThreads(pinned, 'pins')}
+              {renderThreads(pinned, 'pins')}
             </Section>}
             {(!searching || grouped.length > 0) && <Section {...section('projects')}>
               {folders}
-              {!grouped.length && !loading && !more && <p className="px-4 py-1 text-xs text-slate-500">{tr('core.noProjects')}</p>}
+              {!grouped.length && !initialLoading && !more && <p className="px-4 py-1 text-xs text-slate-500">{tr('core.noProjects')}</p>}
             </Section>}
             {(!searching || recent.length > 0) && <Section {...section('recent')}>
               {renderThreads(recent, 'recent')}
             </Section>}
           </>}
-          {more && (pageError ? <button className="w-full py-2 text-xs text-sky-400" onClick={()=>onLoadMore?.(showArchived)}>{tr('core.retryLoad')}</button>
+          {more && (pageError ? <button className="w-full py-2 text-xs text-sky-400" onClick={()=>onLoadMore?.(showArchived)}>{tr('core.more')}</button>
             : <p className="py-2 text-center text-xs text-slate-500">{tr('core.syncing')}</p>)}
         </div>
       </aside>

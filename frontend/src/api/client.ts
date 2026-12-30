@@ -54,6 +54,7 @@ export class CodexWSClient {
   private reconnectTimer: number | null = null;
   private closedManually = false;
   private retryDelay = 300;
+  private expireSocket?: () => void;
   private wake = () => {
     if (!document.hidden && this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
@@ -157,6 +158,7 @@ export class CodexWSClient {
       ws.onclose = ws.onmessage = ws.onopen = null;
       if (this.ws && this.ws !== ws) return;
       this.ws = null;
+      this.expireSocket = undefined;
       for (const fn of this.connListeners) {
         fn(false);
       }
@@ -175,10 +177,18 @@ export class CodexWSClient {
       }
     };
 
+    this.expireSocket = expire;
     ws.onclose = closed;
     ws.onerror = () => {
       // onclose handles reconnect.
     };
+  }
+
+  reconnect(): void {
+    // Use normal close handling so pending requests fail once and are never replayed.
+    if (this.closedManually) return;
+    this.expireSocket?.();
+    this.wake();
   }
 
   disconnect(): void {

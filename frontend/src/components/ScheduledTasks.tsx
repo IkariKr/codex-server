@@ -79,7 +79,9 @@ function createTaskCache() {
 
 export function ScheduledTasks({epoch,visible,...props}: Props & { epoch?: number | null; visible: boolean }) {
   const [open, setOpen] = useState(false)
-  const cache = useMemo(createTaskCache, [epoch])
+  const [lastEpoch, setLastEpoch] = useState(epoch)
+  useEffect(() => { if (epoch != null) setLastEpoch(epoch) }, [epoch])
+  const cache = useMemo(createTaskCache, [epoch ?? lastEpoch])
   useEffect(() => () => cache.clear(), [cache])
   useEffect(() => {
     if (epoch == null || open) return
@@ -151,7 +153,7 @@ function Manager({ cache, threads, archivedThreads = [], activeThreadId, models 
       setTasks(rows)
       setId(current => rows.some(task => task.id === current) ? current : '')
     } catch (err) {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : t('tasks.unavailable'))
+      if (!controller.signal.aborted && (force || !cache.peek())) setError(err instanceof Error ? err.message : t('tasks.unavailable'))
     } finally {
       if (!controller.signal.aborted) setBusy(false)
     }

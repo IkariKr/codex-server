@@ -19,6 +19,7 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
   const rateLimits = {limitId:'codex', primary:{windowDurationMins:10080,usedPercent:35,resetsAt},
     secondary:{windowDurationMins:300,usedPercent:18,resetsAt}}
   const turns: unknown[] = []
+  let pinMode = 0, pinReads = 0
   let reads = 0
   const config:Record<string,string>={model:'one',model_reasoning_effort:'high'}
   const edits:unknown[]=[]
@@ -50,7 +51,17 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
         case 'config/value/write': config[params.keyPath]=params.value; edits.push(params); break
         case 'config/batchWrite': edits.push(params); for(const edit of params.edits) config[edit.keyPath]=edit.value; break
         case 'model/list': result={data:models}; break
-        case 'thread/list': result={data:params.archived || params.attachedToThreadId ? [] : multi ? [thread,other] : [thread]}; break
+        case 'thread/list':
+          if (params.sectionId && pinMode) {
+            if (pinMode === 1) {
+              result={data:[{...thread,section:{id:params.sectionId}}]}
+              break
+            }
+            pinReads++
+            ws.send(JSON.stringify({kind:'rpc_result',id,error:{code:-1,message:'temporary'}}))
+            return
+          }
+          result={data:params.archived || params.attachedToThreadId ? [] : multi ? [thread,other] : [thread]}; break
         case 'thread/resume':
         case 'thread/read':
           if (params.threadId === 'other' && historyGate) await historyGate
@@ -68,7 +79,7 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
   const trigger = page.getByTestId('model-picker-trigger')
   const sheet = page.getByTestId('model-picker-sheet')
   await expect(trigger).toBeVisible()
-  return {trigger,sheet,turns,edits,
+  return {trigger,sheet,turns,edits, setPinMode:(mode:number)=>{pinMode=mode}, pinReads:()=>pinReads,
     connections:()=>connections, probes:()=>probes, mute:()=>{silent=true},
     disconnect:()=>socket.close(),
     status:(connected:boolean)=>socket.send(JSON.stringify({kind:'status',status:{connected,epoch:1}})),
@@ -84,7 +95,8 @@ test('dismiss returns to dot, selecting a thread leaves dot', async ({page}) => 
   await menu.click()
   const side=page.locator('aside').first()
   const header=side.locator(':scope > div').first()
-  await expect(header.getByRole('button')).toHaveCount(2)
+  await expect(header.getByRole('button')).toHaveCount(3)
+  await expect(header.getByRole('button',{name:'连接状态'})).toBeEnabled()
   await expect(header.getByTitle('刷新会话')).toBeEnabled()
   await expect(header.getByRole('button',{name:'设置'})).toBeEnabled()
   await side.locator('button:has(.lucide-chevron-right)').first().click()
@@ -474,9 +486,10 @@ test('brief socket loss silently resumes without blurring or moving the caret',a
 })
 
 test('sustained upstream loss warns late, allows editing and never replays sends',async({page})=>{
+  await page.clock.install()
   const {status,turns}=await openApp(page)
   const field=page.locator('[data-composer] textarea')
-  const warning=page.getByText('重新连接中',{exact:true})
+  const warning=page.locator('[data-connection]:visible')
   const send=page.locator('button:has(svg.lucide-send)').first()
   await field.fill('draft')
   status(false)
@@ -485,7 +498,14 @@ test('sustained upstream loss warns late, allows editing and never replays sends
   await expect(field).toBeFocused()
   await field.press('Enter')
   await page.keyboard.insertText(' edited')
-  await expect(warning).toBeVisible({timeout:8500})
+  await page.clock.fastForward(9000)
+  await expect(warning).toHaveCount(0)
+  await page.clock.fastForward(1500)
+  await expect(warning).toHaveAttribute('data-connection','retrying')
+  await expect(page.getByText('连接中断',{exact:true})).toHaveCount(0)
+  await page.clock.fastForward(20500)
+  await expect(warning).toHaveAttribute('data-connection','lost')
+  await expect(warning).toHaveText('连接中断')
   await expect(field).toBeFocused()
   status(true)
   await expect(warning).toBeHidden()
@@ -617,4 +637,37 @@ test('long user bubbles fade, expand on tap and copy the full source', async ({p
   expect(await body.evaluate(el => el.clientHeight === el.scrollHeight)).toBe(true)
   await bubble.tap()
   await expect(bubble).toHaveAttribute('aria-expanded','false')
+})
+
+test('desktop has a single connection indicator and manual reconnect restores the session', async ({page}) => {
+  await page.setViewportSize({width:1280,height:800})
+  const {status,connections}=await openApp(page)
+  const indicator=page.locator('[data-connection]')
+  await expect(indicator).toHaveCount(1)
+  const before=connections()
+  status(false)
+  await expect(page.locator('button:has(svg.lucide-send)').first()).toBeDisabled()
+  await indicator.click()
+  await page.getByRole('button',{name:'立即重连'}).click()
+  await expect.poll(connections).toBeGreaterThan(before)
+  await expect(indicator).toHaveAttribute('data-connection','quiet')
+  await expect(page.getByRole('dialog',{name:'连接状态'})).toHaveCount(0)
+})
+
+test('background pin sync failure leaves the pin section unchanged',async({page})=>{
+  await page.setViewportSize({width:1280,height:800})
+  const {setPinMode,pinReads}=await openApp(page)
+  const empty=page.getByText('暂无置顶会话',{exact:true})
+  await expect(empty).toBeVisible()
+  setPinMode(1)
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await expect(empty).toHaveCount(0)
+  const pins=page.locator('aside [aria-label="已置顶"]')
+  await expect(pins.first()).toBeVisible()
+  const before=await pins.count()
+  setPinMode(2)
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+  await expect.poll(pinReads).toBeGreaterThan(0)
+  await expect(pins).toHaveCount(before)
+  await expect(page.getByText(/置顶同步失败/)).toHaveCount(0)
 })

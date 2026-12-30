@@ -10,8 +10,8 @@ export function useModelUsage(client:CodexWSClient|null,connected:boolean){
   const refresh=useCallback((force=false)=>read.current(force),[])
   const [data,setData]=useState<RateLimits>()
   useEffect(()=>{
-    setData(undefined)
-    if(!client||!connected)return
+    if(!client){setData(undefined);return}
+    if(!connected)return
     let generation=0, expires=0
     let duringRead: Record<string,Snapshot> | undefined
     // Updates contain one pool, not the account-wide reset credits. Keep both
@@ -28,7 +28,7 @@ export function useModelUsage(client:CodexWSClient|null,connected:boolean){
       if(!force && (duringRead || Date.now()<expires))return
       const key=++generation
       duringRead=Object.create(null)
-      if(force)setData(undefined)
+
       client.rpc<RateLimits>('account/rateLimits/read',{},12000).then(next=>{
         if(key!==generation)return
         expires=Date.now()+60000
@@ -36,13 +36,13 @@ export function useModelUsage(client:CodexWSClient|null,connected:boolean){
       }).catch(()=>{
         if(key===generation){
           expires=0
-          setData(merge({},duringRead!))
+          setData(previous=>previous??{})
         }
       }).finally(()=>{if(key===generation)duringRead=undefined})
     }
     const unsubscribe=client.onEnvelope(env=>{
       if(env.kind!=='notification')return
-      if(env.method==='account/updated'){read.current(true);return}
+      if(env.method==='account/updated'){setData(undefined);read.current(true);return}
       if(env.method!=='account/rateLimits/updated')return
       const update=(env.params as RateLimits|undefined)?.rateLimits
       if(!update)return
@@ -53,7 +53,7 @@ export function useModelUsage(client:CodexWSClient|null,connected:boolean){
     read.current()
     return ()=>{generation++;unsubscribe();read.current=()=>{}}
   },[client,connected])
-  return {data:connected?data:{},refresh}
+  return {data,refresh}
 }
 
 export type UsageState=ReturnType<typeof useModelUsage>
