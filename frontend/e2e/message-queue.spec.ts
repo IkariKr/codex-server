@@ -306,9 +306,9 @@ test('refresh restores separate drafts and uploaded files without resending or r
   expect(uploads()).toBe(1)
 })
 
-test('inline quotes wrap and scroll with the native input, survive reload and allow partial deletion', async ({page}) => {
+test('inline quotes wrap and scroll with the native input, survive reload and copy and delete as whole units', async ({page}) => {
   const {input} = await openQueue(page)
-  const body = '开头❝第一段❞中间❝' + '一段会换行的中文和 abc 123。'.repeat(150) + '❞末尾'
+  const body = '开头「第一段」中间「' + '一段会换行的中文和 abc 123。'.repeat(150) + '」末尾'
   await input.fill(body)
   await page.reload()
   await expect(input).toHaveValue(body)
@@ -321,8 +321,27 @@ test('inline quotes wrap and scroll with the native input, survive reload and al
   })).toBeLessThan(3)
   await input.focus()
   await input.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(3,5))
+  await expect.poll(() => input.evaluate(el => {
+    const field = el as HTMLTextAreaElement
+    return field.value.slice(field.selectionStart, field.selectionEnd)
+  })).toBe('「第一段」')
+  expect(await input.evaluate(el => {
+    const clipboardData = new DataTransfer()
+    el.dispatchEvent(new ClipboardEvent('copy', {clipboardData, bubbles:true, cancelable:true}))
+    return clipboardData.getData('text/plain')
+  })).toBe('「第一段」')
   await input.press('Backspace')
-  await expect(ink.locator('span').first()).toHaveText('❝段❞')
+  await expect(input).toHaveValue(body.replace('「第一段」',''))
+  await expect(ink.locator('span')).toHaveCount(1)
+  await input.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(4,4))
+  await input.press('Delete')
+  await expect(input).toHaveValue('开头中间末尾')
+  await input.fill('甲「引用」乙')
+  await input.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(5,5))
+  await input.press('Backspace')
+  await expect(input).toHaveValue('甲乙')
+  await input.press('Backspace')
+  await expect(input).toHaveValue('乙')
   await input.clear()
   await expect(ink).toHaveCount(0)
 })

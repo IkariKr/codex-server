@@ -14,7 +14,7 @@ export function readDraft(id: string | null): Draft {
         Array.isArray(value.files) && value.files.every(f => typeof f?.id === 'string' &&
           typeof f.filename === 'string' && typeof f.path === 'string' && typeof f.isImage === 'boolean') &&
         Array.isArray(value.skills) && value.skills.every(s => typeof s?.name === 'string' && typeof s.path === 'string'))
-      return { ...value, text: (value.quotes ?? []).map(q => '❝' + q + '❞').join('') + value.text }
+      return { ...value, text: (value.quotes ?? []).map(q => '「' + q + '」').join('') + value.text.replace(/❝([^❝❞]*)❞/gu, '「$1」') }
   } catch { /* Storage may be unavailable or malformed. */ }
   return empty
 }

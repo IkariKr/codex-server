@@ -307,7 +307,7 @@ export function Composer({
   const handleSubmit = async () => {
     const trimmed = text.trim();
     if ((!trimmed && attachments.length === 0) || inputDisabled || sending || incomplete) return;
-    const command = trimmed.includes('❝') ? null : parseCommand(trimmed);
+    const command = trimmed.includes('「') ? null : parseCommand(trimmed);
     if (command && command.key !== 'plan' && command.key !== 'skills' && queuing) return setErrorText(t('input.wait'));
     if (command?.key === 'skills') {
       setText('@' + command.arg); setCaret(command.arg.length + 1); dismiss(false); textarea.current?.focus(); return;
