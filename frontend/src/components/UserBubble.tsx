@@ -1,3 +1,4 @@
+import { jumpToQuote } from './quoteJump';
 import { useCodePreview } from '../utils/codeBlock';
 import { t } from '../i18n.ts';
 import { copyText } from '../utils/clipboard';
@@ -65,6 +66,11 @@ export function UserBubble({ item, turn, controls }: {
           if (long && !expanded && event.target !== event.currentTarget && event.target.matches(':focus-visible')) setExpanded(true);
         }}
         onClick={event => {
+          const quote = (event.target as Element).closest<HTMLElement>('.sent-quote');
+          if (quote) {
+            jumpToQuote(quote.textContent!.slice(1, -1), quote);
+            return;
+          }
           const code = (event.target as Element).closest('.md-preview[aria-expanded]');
           if (code) {
             if (long && code.getAttribute('aria-expanded') === 'true') setExpanded(true);
@@ -83,7 +89,7 @@ export function UserBubble({ item, turn, controls }: {
         className="user-bubble max-w-[88%] rounded-2xl rounded-br-sm border border-sky-500/25 bg-sky-500/15 px-3.5 py-2.5 text-sm text-slate-100 sm:max-w-[78%]">
         <div className="bubble-window leading-relaxed">
           <div ref={body} className="bubble-body leading-relaxed">
-            {html && <div ref={preview} className="prose-codex leading-relaxed" dangerouslySetInnerHTML={{ __html: html }} />}
+            {html && <div ref={preview} data-message-id={item.id} className="prose-codex leading-relaxed" dangerouslySetInnerHTML={{ __html: html }} />}
             {labels.map((label, i) => <div key={i} className="break-all text-xs text-sky-300">{label}</div>)}
           </div>
         </div>

@@ -34,6 +34,21 @@ function literal(raw: string) {
   return raw.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 const userMarkdown = createParser().use({
+  extensions: [{
+    name: 'inlineQuote', level: 'inline',
+    start(src) { return src.indexOf('「'); },
+    tokenizer(src) {
+      if (!src.startsWith('「')) return;
+      let depth = 0;
+      for (let i = 0; i < src.length; i++) {
+        if (src[i] === '「') depth++;
+        if (src[i] === '」' && --depth === 0) return {type:'inlineQuote', raw:src.slice(0, i + 1)};
+      }
+    },
+    renderer(token) {
+      return '<button type="button" class="sent-quote">' + literal(token.raw) + '</button>';
+    },
+  }],
   renderer: {
     html: token => literal(token.raw),
     image: token => literal(token.raw),

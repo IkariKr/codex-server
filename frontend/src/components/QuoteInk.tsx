@@ -1,3 +1,4 @@
+import { jumpToQuote } from './quoteJump';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 export function insertQuote(text: string, selected: string, field: Pick<HTMLTextAreaElement, 'selectionStart' | 'selectionEnd'> | null) {
@@ -40,7 +41,18 @@ function bindQuoteSelection(input: HTMLTextAreaElement) {
     if (start !== from || end !== to) input.setSelectionRange(start, end, selectionDirection);
   }
   const select = () => expand();
-  const tap = () => expand('tap');
+  const tap = (event: MouseEvent) => {
+    expand('tap');
+    const spans = input.previousElementSibling?.querySelectorAll<HTMLElement>('.quote-ink > span');
+    if (!spans) return;
+    for (const span of spans) {
+      if (Array.from(span.getClientRects()).some(r => event.clientX >= r.left && event.clientX <= r.right &&
+          event.clientY >= r.top && event.clientY <= r.bottom)) {
+        jumpToQuote(span.textContent!.slice(1, -1), input);
+        return;
+      }
+    }
+  };
   const before = (event: Event) => {
     const e = event as InputEvent;
     if (!e.isComposing) expand(e.inputType);

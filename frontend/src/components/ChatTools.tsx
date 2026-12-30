@@ -1,3 +1,4 @@
+import { quoteJumpEvent } from './quoteJump';
 import { QuoteInk, insertQuote } from './QuoteInk';
 import type { QuoteAction } from './SelectionActions';
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
@@ -41,6 +42,11 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
     side.select(null);
     setOpen(false);
   };
+  useLayoutEffect(() => {
+    if (!open) return;
+    document.addEventListener(quoteJumpEvent, closePanel);
+    return () => document.removeEventListener(quoteJumpEvent, closePanel);
+  });
   const back = () => {
     if (deleting) setDeleting(null);
     else if (detail) {

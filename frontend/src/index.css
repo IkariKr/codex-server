@@ -217,3 +217,14 @@ html.light .quote-ink span { color: #2175ae; }
   .quote-ink { display: none; }
   .quote-ink + textarea { -webkit-text-fill-color: currentColor; }
 }
+
+::highlight(quote-origin) { background-color: #69abe066; }
+.user-bubble .sent-quote {
+  display: inline;
+  text-align: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #69abe0;
+  cursor: pointer;
+}
+html.light .user-bubble .sent-quote { color: #2175ae; }

@@ -1,4 +1,5 @@
 export default {
+  'input.quoteMissing': ['未找到引用原文', '未找到引用原文', 'Quoted text not found'],
   'input.quoteMain': ['引用', '引用', 'Quote'],
   'input.quoteSide': ['侧边提问', '側邊提問', 'Ask on side'],
   'input.tools': ['会话工具', '對話工具', 'Chat tools'],

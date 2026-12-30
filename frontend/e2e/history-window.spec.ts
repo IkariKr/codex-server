@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
 
-async function open(page: Page, fail = false, count = 80, longAnswer = true) {
+async function open(page: Page, fail = false, count = 80, longAnswer = true, quoted = false) {
   const calls: string[] = []
   const thread = { id:'long', name:'Long', preview:'Long', cwd:'/demo', status:{type:'idle'}, turns:[] }
   const turns = Array.from({length:count}, (_,i) => ({id:'turn'+i,status:'completed',items:[
-    {type:'userMessage',id:'q'+i,content:[{type:'text',text:'Question '+i}]},
+    {type:'userMessage',id:'q'+i,content:[{type:'text',text:quoted && i === count - 1 ? '参考「Answer 12」继续' : 'Question '+i}]},
     {type:'agentMessage',id:'a'+i,text:'Answer '+i},...(i === count - 1 && longAnswer ? [{type:'agentMessage',id:'long-answer',text:'More content. '.repeat(400)}] : []),
   ]}))
   await page.addInitScript(() => localStorage.setItem('codex-server.last-thread','long'))
@@ -98,5 +98,15 @@ test('short messages fill only one viewport before a manual scroll', async ({pag
   expect(calls).not.toContain('full')
   await chat.dispatchEvent('wheel',{deltaY:-60})
   await expect(chat.locator('[data-chat-turn]')).toHaveCount(80)
+  expect(calls.filter(x => x === 'full')).toHaveLength(1)
+})
+
+test('sent quote loads older history and highlights the exact source', async ({page}) => {
+  const calls = await open(page,false,80,true,true)
+  const chat = page.locator('[data-chat-history]')
+  await expect(chat.locator('[data-chat-turn]')).toHaveCount(1)
+  await chat.getByRole('button',{name:'「Answer 12」'}).click()
+  await expect(chat.getByText('Answer 12',{exact:true})).toBeInViewport()
+  await expect.poll(() => page.evaluate(() => [...(CSS.highlights.get('quote-origin') ?? [])][0]?.toString())).toBe('Answer 12')
   expect(calls.filter(x => x === 'full')).toHaveLength(1)
 })

@@ -1,3 +1,4 @@
+import { useQuoteJump } from './quoteJump';
 import { useCodePreview } from '../utils/codeBlock';
 import { SelectionActions } from './SelectionActions';
 import { answeredPlanItems } from '../planMode';
@@ -143,7 +144,7 @@ function renderItem(item: ThreadItem) {
 
     case 'agentMessage': {
       return (
-        <div key={item.id} className="space-y-1">
+        <div key={item.id} data-message-id={item.id} className="space-y-1">
           <MessageBody text={item.text || ''} />
           {item.text && (
             <div className="flex justify-start">
@@ -329,6 +330,7 @@ class HistoryAnchor extends Component<{
 export function ChatView({ older, historyNotice, quote, agentNames, readAgent, threadId, turns, livePlan, sendSequence, pending, controls }: Props) {
   const [file, setFile] = useState<(FileTarget & { sourceThread?: string }) | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const missingQuote = useQuoteJump(scrollRef, !!controls, older);
   const stickBottomRef = useRef(true);
   const lastTop = useRef(0);
   const draggingScrollbar = useRef(false);
@@ -382,7 +384,8 @@ export function ChatView({ older, historyNotice, quote, agentNames, readAgent, t
 
   return (
     <AgentContext.Provider value={{threads:agentNames, read:readAgent, render:renderItem, show:(id,target) => setFile({...target,sourceThread:id})}}>
-    <div data-chat-history ref={scrollRef}
+    {missingQuote && <div role="status" className="fixed top-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-(--theme-card) px-4 py-2 text-sm shadow-lg">{t('input.quoteMissing')}</div>}
+    <div data-chat-history data-main-history={controls ? threadId : undefined} ref={scrollRef}
       onPointerDown={event => {
         draggingScrollbar.current = event.pointerType === 'mouse' && event.target === event.currentTarget;
       }}

@@ -1,3 +1,4 @@
+import { rememberSource } from './quoteJump';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../i18n';
@@ -12,7 +13,7 @@ type Props = {
 
 export function SelectionActions({ container, main, side }: Props) {
   const menu = useRef<HTMLDivElement>(null);
-  const [range, setRange] = useState<{ text: string; rect: DOMRect; bottom: number; top: number } | null>(null);
+  const [range, setRange] = useState<{ text: string; source: Range; rect: DOMRect; bottom: number; top: number } | null>(null);
 
   useEffect(() => {
     const node = container.current!;
@@ -31,7 +32,7 @@ export function SelectionActions({ container, main, side }: Props) {
       const clip = node.getBoundingClientRect();
       const top = Math.max(clip.top, viewport?.offsetTop ?? 0);
       const bottom = Math.min(clip.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight));
-      setRange(text && rect.bottom > top && rect.top < bottom ? { text, rect, top, bottom } : null);
+      setRange(text && rect.bottom > top && rect.top < bottom ? { text, source: selection.getRangeAt(0).cloneRange(), rect, top, bottom } : null);
     }
     function update() {
       if (!frame) frame = requestAnimationFrame(measure);
@@ -70,6 +71,7 @@ export function SelectionActions({ container, main, side }: Props) {
   if (!range) return null;
   function choose(action: QuoteAction | null) {
     if (!action || !range) return;
+    if (container.current) rememberSource(container.current, range.source, range.text);
     document.getSelection()?.removeAllRanges();
     setRange(null);
     action(range.text);
