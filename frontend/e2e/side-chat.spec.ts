@@ -311,3 +311,24 @@ test('side draft quote takes the reader to its parent and preserves the draft', 
   await button('支线提问').click()
   await expect(dialog.getByRole('textbox',{name:'支线提问'})).toHaveValue('「线内容」')
 })
+
+for (const preset of ['codex', 'oled', 'graphite', 'midnight', 'paper', 'snow']) {
+  test('Markdown colors in ' + preset, async ({ page }) => {
+    const light = ['paper', 'snow'].includes(preset)
+    await page.addInitScript(({ preset, light }) => {
+      localStorage.setItem('codex-server.preferences.v1', JSON.stringify({
+        theme: light ? 'light' : 'dark', dark: { preset }, light: { preset }, motion: false,
+      }))
+    }, { preset, light })
+    const { dialog } = await openSideChat(page, 'readOnly', '`10Router` [link](https://example.org)\n\n> quote')
+    await page.keyboard.press('Escape')
+    if (await dialog.isVisible()) await page.goBack()
+    await expect(page.locator('html')).toHaveAttribute('data-palette', preset)
+    const prose = page.locator('.prose-codex').filter({ hasText: '10Router' }).first()
+    const inline = prose.locator('p > code')
+    await expect(inline).toHaveCSS('color', light ? 'rgb(23, 78, 145)' : 'rgb(168, 199, 250)')
+    await expect(inline).toHaveCSS('background-color', light ? 'rgb(233, 239, 248)' : 'rgb(25, 25, 29)')
+    await expect(prose.locator('a')).toHaveCSS('color', light ? 'rgb(21, 88, 173)' : 'rgb(138, 180, 248)')
+    await expect(prose.locator('blockquote')).toHaveCSS('color', light ? 'rgb(82, 82, 91)' : 'rgb(161, 161, 170)')
+  })
+}

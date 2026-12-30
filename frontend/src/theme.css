@@ -150,11 +150,11 @@ html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) {
     background-color: var(--theme-card);
     color: var(--theme-fg);
   }
-  & :is([class*='bg-[#102637]'], [class*='bg-[#12334a]'], .prose-codex blockquote) {
+  & :is([class*='bg-[#102637]'], [class*='bg-[#12334a]']) {
     background-color: color-mix(in srgb, var(--theme-accent) 14%, var(--theme-bg));
     color: var(--theme-fg);
   }
-  & :is(.mp-sheet, .prose-codex td, .prose-codex th, .prose-codex hr, .model-usage, .dot-menu) {
+  & :is(.mp-sheet, .model-usage, .dot-menu) {
     border-color: var(--theme-border);
   }
   & :is(.mp-track:before, .mp-fast i, .pref-row i) {
@@ -170,11 +170,6 @@ html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) {
     :is(
       .mp-sheet,
       .model-limit,
-      .prose-codex h1,
-      .prose-codex h2,
-      .prose-codex h3,
-      .prose-codex h4,
-      .prose-codex h5,
       aside button.text-white,
       .dot-role input
     ) {
@@ -184,7 +179,6 @@ html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) {
     :is(
       .mp-sheet header button,
       .mp-scale,
-      .prose-codex h6,
       .dot-room small,
       .dot-room time,
       .dot-panel p,
@@ -199,7 +193,6 @@ html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) {
   &
     :is(
       .text-sky-400,
-      .prose-codex a,
       .mp-fast[aria-checked='true'],
       .mp-scale button[aria-pressed='true'],
       .dot-room .dot-retry
@@ -258,7 +251,6 @@ html[data-palette='oled']:not(.contrast-enhanced) {
   }
   & .composer-card:focus-within { border-color: #48474c; }
   & .composer-field::placeholder { color: #a1a1a5; }
-  & .prose-codex :not(pre) > code { background: #1c1b20; }
 }
 
 /* OLED chrome only. Keep media, syntax highlighting and status colors intact. */
@@ -291,11 +283,6 @@ html[data-palette='oled'] {
   & .model-usage circle[stroke='#334155'] { stroke: var(--theme-border); }
   & .dot-cloud stop:last-child { stop-color: #707070; }
 
-  & .prose-codex pre { border-color: var(--theme-border); }
-  & .prose-codex :not(pre) > code { background: #ffffff20; }
-  & .prose-codex blockquote { border-color: var(--theme-muted); }
-  & .prose-codex input[type='checkbox'] { accent-color: var(--theme-accent); }
-  & .prose-codex a { text-decoration: underline; text-underline-offset: 3px; }
 
   & :is(.fv-cover, .fv-backdrop, .fv-article :is(h1,h2,h3,h4,h5,h6), .fv-tab b) {
     color: var(--theme-fg);
