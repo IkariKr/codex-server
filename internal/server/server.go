@@ -133,6 +133,7 @@ func (s *Server) registerRoutes() {
 	s.registerPush()
 	s.mux.HandleFunc("GET /api/desktop-link", s.requireAuth(s.handleDesktopLink))
 	s.systemRoutes()
+	s.mux.HandleFunc("GET /api/questions", s.requireAuth(s.handleQuestions))
 	s.mux.HandleFunc("GET /api/git/branch", s.requireAuth(s.handleBranch))
 	s.mux.HandleFunc("GET /api/tasks", s.requireAuth(s.handleTasks))
 	s.mux.HandleFunc("POST /api/tasks", s.requireSameOrigin(s.requireAuth(s.requireJSONContentType(s.handleTasks))))

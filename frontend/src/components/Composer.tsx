@@ -108,7 +108,7 @@ export function Composer({
       // actual height of the toolbar, attachments, queue and other panels.
       column.style.maxHeight = viewport && document.activeElement === el ? viewport.height + 'px' : '';
       const occupied = Array.from(column.children).reduce((sum, child) =>
-        child === history ? sum : sum + child.getBoundingClientRect().height, 0);
+        child.contains(history) ? sum : sum + child.getBoundingClientRect().height, 0);
       const limit = Math.max(34, Math.floor(column.clientHeight - occupied + el.getBoundingClientRect().height - 32));
       if (el.style.maxHeight !== limit + 'px') el.style.maxHeight = limit + 'px';
       if (fallbackText !== null) {

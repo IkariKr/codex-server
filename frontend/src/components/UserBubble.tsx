@@ -57,7 +57,10 @@ export function UserBubble({ item, turn, controls }: {
   const first = turn?.items.find(i => i.type === 'userMessage') === item;
   const action = 'inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-slate-800 hover:text-white disabled:opacity-40';
   return (
-    <div className="group/message flex flex-col items-end">
+    <div data-question={turn ? item.id : undefined}
+      data-time={turn?.startedAt ? turn.startedAt * 1000 : turn?.observedAtMs}
+      data-preview={turn ? (text.trim() || labels.join(', ') || t('core.image')).slice(0, 500) : undefined}
+      className="group/message flex flex-col items-end">
       <MessageImages images={images} />
       {hasBody && <div
         role={long ? 'button' : undefined} tabIndex={long ? 0 : undefined}

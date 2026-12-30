@@ -247,3 +247,67 @@ html.light .quote-ink span { color: #2175ae; }
   cursor: pointer;
 }
 html.light .user-bubble .sent-quote { color: #2175ae; }
+
+.question-rail {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  max-height: 60%;
+  width: 24px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  color: var(--theme-muted);
+}
+.question-rail button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 12px;
+  cursor: pointer;
+  outline-offset: -2px;
+}
+.question-rail span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .45;
+}
+.question-rail button:is([aria-current=true], :hover, :focus-visible) span {
+  color: var(--theme-fg);
+  opacity: 1;
+}
+.question-rail button:is(:hover, :focus-visible) span { transform: scale(1.4); }
+.question-preview {
+  position: absolute;
+  z-index: 20;
+  left: 30px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  width: 288px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-card);
+  color: var(--theme-fg);
+  box-shadow: 0 6px 24px #0003;
+  font-size: 14px;
+  line-height: 20px;
+}
+.question-preview strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-weight: 500;
+}
+.question-preview time {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--theme-muted);
+}

@@ -35,6 +35,9 @@ async function open(page: Page, fail = false, count = 80, longAnswer = true, quo
     })
     ws.send(JSON.stringify({kind:'status',status:{connected:true,epoch:1}}))
   })
+  await page.route('**/api/questions?*', route => route.fulfill({json:turns.map((_, i) => ({
+    id: 'q' + i, text: 'Question ' + i, time: 0,
+  }))}))
   await page.goto('/')
   await expect(page.getByText('Answer '+(count - 1),{exact:true})).toBeVisible()
   return calls
@@ -109,4 +112,57 @@ test('sent quote loads older history and highlights the exact source', async ({p
   await expect(chat.getByText('Answer 12',{exact:true})).toBeInViewport()
   await expect.poll(() => page.evaluate(() => [...(CSS.highlights.get('quote-origin') ?? [])][0]?.toString())).toBe('Answer 12')
   expect(calls.filter(x => x === 'full')).toHaveLength(1)
+})
+
+test.describe('question navigation', () => {
+  test.use({hasTouch:false, isMobile:false})
+  for (const recover of [true, false]) {
+    test('question rail remains hidden until complete, retry succeeds: ' + recover, async ({page}) => {
+      const calls = await open(page)
+      let attempts = 0
+      let release!: () => void
+      const pending = new Promise<void>(resolve => { release = resolve })
+      await page.route('**/api/questions?*', async route => {
+        if (++attempts === 1) return route.fulfill({status:502})
+        await pending
+        if (recover) return route.fallback()
+        return route.fulfill({json:{}})
+      })
+      await page.setViewportSize({width:1280,height:800})
+      await expect.poll(() => attempts).toBe(2)
+      const rail = page.locator('.question-rail')
+      await expect(rail).toHaveCount(0)
+      release()
+      if (recover) await expect(rail.locator('button')).toHaveCount(80)
+      else {
+        await page.waitForTimeout(650)
+        await expect(rail).toHaveCount(0)
+      }
+      expect(attempts).toBe(2)
+      expect(calls).not.toContain('full')
+    })
+  }
+  test('desktop question rail previews and jumps without eager history loading', async ({page}) => {
+    await page.setViewportSize({width:1280,height:800})
+    const calls = await open(page)
+    const rail = page.locator('.question-rail')
+    await expect(rail).toBeVisible()
+    expect(calls).not.toContain('full')
+
+    const dots = rail.locator('button[aria-current]')
+    await expect(dots).toHaveCount(80)
+    const height = await rail.evaluate(el => el.clientHeight / el.parentElement!.clientHeight)
+    expect(height).toBeCloseTo(0.6, 2)
+    await dots.nth(12).hover()
+    await expect(page.getByRole('tooltip')).toHaveText('Question 12')
+    expect(calls).not.toContain('full')
+    await expect(page.locator('[data-chat-turn]')).toHaveCount(1)
+    await dots.nth(12).click()
+    await expect.poll(() => calls.filter(x => x === 'full')).toHaveLength(1)
+    await expect(page.locator('[data-question=q12]')).toBeInViewport()
+    await expect(dots.nth(12)).toHaveAttribute('aria-current','true')
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    await page.setViewportSize({width:390,height:800})
+    await expect(rail).toHaveCount(0)
+  })
 })
