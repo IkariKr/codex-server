@@ -23,7 +23,7 @@ export function useConnectionStatus(ready: boolean, connected: boolean, sidebarO
       clearTimeout(red);
     };
   }, [ready, connected]);
-  return { inSidebar: wide || sidebarOpen, phase: connected ? 'quiet' as const : phase };
+  return { wide, inSidebar: wide || sidebarOpen, phase: connected ? 'quiet' as const : phase };
 }
 
 export function ConnectionStatus({ phase, connected, socketOpen, reconnect, mobile }: {

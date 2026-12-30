@@ -17,7 +17,7 @@ import type { Edit, EditControls } from './components/UserBubble';
 import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
 import { asyncPrompts, formatAnswers } from './asyncPrompts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LogOut, Menu } from 'lucide-react';
+import { LogOut, Menu, PanelLeftOpen, Search } from 'lucide-react';
 import { CodexWSClient, getAuthStatus, logout, UnauthorizedError, type Envelope, type RPCError } from './api/client';
 import { ApprovalModal } from './components/ApprovalModal';
 import { ChatView } from './components/ChatView';
@@ -95,6 +95,16 @@ export function App() {
   const [newPathModal, setNewPathModal] = useState(false);
   const [settingsOpen,setSettingsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('codex-server.sidebarCollapsed') === '1'; }
+    catch { return false; }
+  });
+  function toggleDesktopSidebar(hide: boolean, search = false) {
+    setCollapsed(hide);
+    try { localStorage.setItem('codex-server.sidebarCollapsed', hide ? '1' : '0'); }
+    catch { /* Storage is optional. */ }
+    if (search) requestAnimationFrame(() => document.getElementById('thread-search')?.focus());
+  }
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [pageError, setPageError] = useState(false);
   const generation = useRef(0);
@@ -847,6 +857,7 @@ export function App() {
 
   const effectiveConnected = wsOpen && status.connected;
   const connection = useConnectionStatus(authState === 'ready', effectiveConnected, sidebarOpen);
+  const sidebarHidden = connection.wide && collapsed;
   const indicator = <ConnectionStatus phase={connection.phase} mobile={!connection.inSidebar}
     connected={effectiveConnected} socketOpen={wsOpen} reconnect={() => clientRef.current?.reconnect()} />;
   const messages = useMessageQueue(clientRef.current, effectiveConnected, activeThreadId);
@@ -1092,10 +1103,10 @@ export function App() {
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#0b0f17] text-slate-100">
       {settingsOpen && <SettingsSheet cwd={activeThread?.cwd} threadId={activeThreadId ?? undefined} client={clientRef.current} models={models} usage={modelUsage} selection={selection} close={()=>setSettingsOpen(false)} />}
-      <Sidebar models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
+      <Sidebar hidden={sidebarHidden} collapse={() => toggleDesktopSidebar(true)} models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
         onSettings={()=>setSettingsOpen(true)}
-        onOpenSidebar={() => setSidebarOpen(true)}
-        pins={pins} connection={connection.inSidebar ? indicator : null} receipts={receipts}
+        onOpenSidebar={() => { if (connection.wide) toggleDesktopSidebar(false); else setSidebarOpen(true); }}
+        pins={pins} connection={connection.inSidebar && !sidebarHidden ? indicator : null} receipts={receipts}
         catalog={catalog}
         pageError={pageError}
         newPathModal={newPathModal}
@@ -1140,12 +1151,26 @@ export function App() {
                 </span>
               )}
             </button>
+            {sidebarHidden && <div className="flex shrink-0 items-center gap-2 border-r border-(--theme-border) pr-3">
+              {indicator}
+              <span className="text-sm font-semibold tracking-tight">Codex Server</span>
+              <button type="button" aria-label={tr('core.openSidebar')} title={tr('core.openSidebar')}
+                aria-expanded={false} aria-controls="thread-sidebar" onClick={() => toggleDesktopSidebar(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100">
+                <PanelLeftOpen size={16}/>
+              </button>
+              <button type="button" aria-label={tr('core.search')} title={tr('core.search')}
+                onClick={() => toggleDesktopSidebar(false, true)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100">
+                <Search size={16}/>
+              </button>
+            </div>}
             {!connection.inSidebar && indicator}
             <div className="min-w-0">
               <div className="truncate text-sm font-medium text-slate-100">
                 {activeThread
                   ? (activeThread.name || activeThread.preview || tr('core.chat')).replace(/\s+/g, ' ').trim()
-                  : 'Codex Server'}
+                  : sidebarHidden ? null : 'Codex Server'}
               </div>
               {activeThread && (
                 <div className="truncate font-mono text-[11px] text-slate-400">
@@ -1235,8 +1260,8 @@ export function App() {
                   if (clientRef.current) void loadThreadsAndModels(clientRef.current);
                 }}>{tr('core.retry')}</button>}
                 <button className="rounded-xl border border-slate-700 px-4 py-3" onClick={() => {
-                  setSidebarOpen(true);
-                  if (window.matchMedia('(min-width: 1024px)').matches) document.getElementById('thread-search')?.focus();
+                  if (connection.wide) toggleDesktopSidebar(false, true);
+                  else setSidebarOpen(true);
                 }}>{tr('core.select')}</button>
                 <button className="rounded-xl bg-sky-400 px-4 py-3 font-medium text-slate-950" onClick={() => setNewPathModal(true)}>{tr('core.new')}</button>
               </div>

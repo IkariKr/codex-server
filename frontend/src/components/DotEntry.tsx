@@ -97,14 +97,14 @@ function ConnectedDot({onOpenSidebar,onEnter}:EntryProps){
    last.current={name:view.Name,messages}
  },[open,d.view,d.connected,d.searching])
  return <>
- <button className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-sm font-medium text-white hover:bg-white/5" onClick={()=>{onEnter?.();setOpen(true)}}>
- <span className="size-6 shrink-0" style={{color:avatarColor(profile)}}><Face profile={profile}/></span><span className="truncate">{profile.alias.trim()||profile.name||t('dot.title')}</span>
+ <button className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-sm font-medium text-white hover:bg-white/5 lg:min-h-8 lg:gap-2 lg:rounded-lg lg:py-1 lg:text-[0.8125rem] lg:font-normal" onClick={()=>{onEnter?.();setOpen(true)}}>
+ <span className="size-6 shrink-0 lg:size-4" style={{color:avatarColor(profile)}}><Face profile={profile}/></span><span className="truncate">{profile.alias.trim()||profile.name||t('dot.title')}</span>
  <span className="ml-auto flex shrink-0 items-center gap-2">
    {unread>0&&<span role="status" aria-label={t('dot.unread')+' '+unread}
      className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--theme-accent)] px-1.5 text-xs font-semibold tabular-nums text-[var(--theme-on-accent)]">
      {unread>99?'99+':unread}
    </span>}
-   <ChevronRight className="text-slate-500" size={16}/>
+   <ChevronRight className="text-slate-500 lg:hidden" size={16}/>
  </span></button>
  {createPortal(<Workspace d={d} profile={profile} save={save} open={open} close={()=>{setOpen(false);onOpenSidebar?.(()=>setOpen(true))}}/>,document.body)}
  </>

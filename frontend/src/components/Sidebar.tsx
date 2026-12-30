@@ -1,3 +1,4 @@
+import { SidebarResize } from './SidebarResize';
 import { ScheduledTasks } from './ScheduledTasks'
 import { DotEntry } from './DotEntry'
 import { t as tr } from '../i18n.ts';
@@ -6,7 +7,7 @@ import { useProjectOrder } from '../useProjectOrder';
 import { projectGroups, otherThreads, pathKey, type Catalog } from '../threadList';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { preferences as devicePrefs } from '../preferences';
-import { Pin, Settings, Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { PanelLeftClose, Pin, Settings, Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { ThreadSummary, ModelInfo } from '../types';
 import { folderLabel, formatRelativeTime } from '../utils/markdown';
 
@@ -28,6 +29,8 @@ interface Props {
   threads: ThreadSummary[];
   pins: string[];
   connection: React.ReactNode;
+  hidden: boolean;
+  collapse: () => void;
   receipts: Record<string, {firstUnread: unknown}>;
   archivedThreads: ThreadSummary[];
   activeThreadId: string | null;
@@ -159,7 +162,7 @@ export function Sidebar({
   onSettings,
   models, catalog, pageError, taskEpoch,
   threads,
-  pins, connection, receipts, archivedThreads,
+  pins, connection, hidden, collapse, receipts, archivedThreads,
   activeThreadId,
   newPathModal, setNewPathModal, open,
   loading, initialLoading, refreshFailed,
@@ -213,10 +216,10 @@ export function Sidebar({
   const more = showArchived ? hasMoreArchived : hasMoreThreads;
   // Desktop assignments can differ from cwd. Index summaries only while the list is visible.
   useEffect(() => {
-    if (taskEpoch == null || !more || loading || pageError || !onLoadMore || (!open && !window.matchMedia('(min-width: 1024px)').matches)) return;
+    if (hidden || taskEpoch == null || !more || loading || pageError || !onLoadMore || (!open && !window.matchMedia('(min-width: 1024px)').matches)) return;
     const timer = window.setTimeout(() => onLoadMore(showArchived), 100);
     return () => window.clearTimeout(timer);
-  }, [open,showArchived,more,loading,pageError,onLoadMore,taskEpoch]);
+  }, [open,showArchived,more,loading,pageError,onLoadMore,taskEpoch,hidden]);
 
   const { drag } = projects;
   const from = grouped.findIndex(([dir]) => dir === drag?.from);
@@ -330,8 +333,8 @@ export function Sidebar({
           onClick={dismissSidebar}
         />
       )}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[84vw] max-w-80 flex-col border-r border-slate-800/90 bg-[#0d131f] transition-transform duration-200 lg:static lg:z-auto lg:w-80 lg:translate-x-0 ${
+      <aside id="thread-sidebar"
+        className={`fixed inset-y-0 left-0 z-40 ${hidden ? 'hidden' : 'flex'} w-[84vw] max-w-80 flex-col border-r border-slate-800/90 bg-[#0d131f] transition-transform duration-200 lg:relative lg:z-auto lg:w-(--sidebar-width) lg:max-w-none lg:shrink-0 lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -359,10 +362,15 @@ export function Sidebar({
             >
               <Settings className="h-4 w-4" />
             </button>
+            <button type="button" className="hidden rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 lg:inline-flex"
+              onClick={collapse} aria-label={tr('core.closeSidebar')} title={tr('core.closeSidebar')}
+              aria-expanded={true} aria-controls="thread-sidebar">
+              <PanelLeftClose size={16}/>
+            </button>
           </div>
         </div>
 
-        <div className="space-y-2 border-b border-slate-800/60 px-3 py-2.5">
+        <div className="space-y-2 border-b border-slate-800/60 px-3 py-2.5 lg:space-y-1 lg:py-2">
           <DotEntry onOpenSidebar={resume => {
             returnToDot.current = resume;
             onOpenSidebar();
@@ -429,6 +437,7 @@ export function Sidebar({
           {more && (pageError ? <button className="w-full py-2 text-xs text-sky-400" onClick={()=>onLoadMore?.(showArchived)}>{tr('core.more')}</button>
             : <p className="py-2 text-center text-xs text-slate-500">{tr('core.syncing')}</p>)}
         </div>
+        <SidebarResize />
       </aside>
 
       {drag && createPortal(

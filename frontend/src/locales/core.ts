@@ -205,6 +205,8 @@ export default {
   'core.rpc': ["RPC 超时：{method}", "RPC 逾時：{method}", "RPC timeout: {method}"],
   'core.login': ["登录失败", "登入失敗", "Login failed"],
   'core.upload': ["上传失败", "上傳失敗", "Upload failed"],
+  'core.sidebarWidth': ['侧栏宽度','側欄寬度','Sidebar width'],
+  'core.resizeSidebar': ['拖动调整侧栏宽度，双击恢复默认','拖曳調整側欄寬度，按兩下恢復預設','Drag to resize sidebar, double-click to reset'],
   'core.openSidebar': ['打开会话列表','開啟對話清單','Open conversations'],
   'core.settings': ['设置','設定','Settings'],
   'core.closeSidebar': ['关闭会话列表','關閉對話清單','Close conversations'],

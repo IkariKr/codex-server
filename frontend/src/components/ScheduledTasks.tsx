@@ -89,10 +89,10 @@ export function ScheduledTasks({epoch,visible,...props}: Props & { epoch?: numbe
     return () => clearTimeout(timer)
   }, [cache, epoch, visible, open])
   return <>
-    <button type="button" className="flex min-h-10 w-full items-center gap-3 rounded-xl px-2 text-sm font-medium text-slate-100 hover:bg-slate-800/50"
+    <button type="button" className="flex min-h-10 w-full items-center gap-3 rounded-xl px-2 text-sm font-medium text-slate-100 hover:bg-slate-800/50 lg:min-h-8 lg:gap-2 lg:rounded-lg lg:text-[0.8125rem] lg:font-normal"
       aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-      <Clock3 className="mx-0.5" size={20} strokeWidth={1.8}/>{t('tasks.title')}
-      <ChevronRight className="ml-auto text-slate-500" size={16}/>
+      <Clock3 className="mx-0.5 lg:mx-0 lg:size-4" size={20} strokeWidth={1.8}/>{t('tasks.title')}
+      <ChevronRight className="ml-auto text-slate-500 lg:hidden" size={16}/>
     </button>
     {open && createPortal(<Manager cache={cache} {...props} close={() => setOpen(false)}/>, document.body)}
   </>
