@@ -5,7 +5,7 @@ import {createPortal} from 'react-dom'
 import {UserRound,ArrowDown,ArrowUp,ChevronRight,EllipsisVertical,Menu,X} from 'lucide-react'
 import {t} from '../i18n'
 import {DotDetail,type Topic} from './DotDetail'
-import {matchActivity,echoed,type ActivityRef,type Message} from '../dotMessages'
+import {newReplies,matchActivity,echoed,type ActivityRef,type Message} from '../dotMessages'
 import {useDot} from './useDot'
 import {DotAutomations,useDotList} from './DotAutomations'
 import {BubbleFile,readDotResource,useDotUploads} from './DotFiles'
@@ -76,24 +76,36 @@ function ConnectedDot({onOpenSidebar,onEnter}:EntryProps){
  const prefs=usePreferences()
  const [open,setOpen]=useState(()=>prefs.startDot && performance.now()<10000 && !navigator.userActivation?.hasBeenActive && !document.querySelector("dialog[open]"))
  const d=useDot(open||prefs.resident)
- const [unread,mark]=useState(false)
- const last=useRef<string|null>(null)
+ const [unread,mark]=useState(0)
+ const last=useRef<{name:string,messages:Message[]}|null>(null)
  useEffect(()=>{
    const view=d.view
-   if(open||!view)mark(false)
+   if(open||!view)mark(0)
    if(!view){last.current=null;return}
    if(view.History){
      if(!open&&d.connected&&!d.searching)d.latest()
      return
    }
-   const tail=view.Messages?.at(-1)
-   const key=JSON.stringify([view.Name,tail])
-   if(!open&&tail?.Role==='dot'&&last.current!==null&&last.current!==key)mark(true)
-   last.current=key
+   const messages=view.Messages??[]
+   const previous=last.current
+   if(!messages.length&&previous?.name===view.Name)return
+   if(previous&&previous.name!==view.Name)mark(0)
+   else if(!open&&previous){
+     const added=newReplies(previous.messages,messages)
+     if(added)mark(count=>count+added)
+   }
+   last.current={name:view.Name,messages}
  },[open,d.view,d.connected,d.searching])
  return <>
  <button className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-sm font-medium text-white hover:bg-white/5" onClick={()=>{onEnter?.();setOpen(true)}}>
- <span className="size-6 shrink-0" style={{color:avatarColor(profile)}}><Face profile={profile}/></span><span className="truncate">{profile.alias.trim()||profile.name||t('dot.title')}</span>{unread&&<span role="status" aria-label={t('dot.unread')} className="size-2 shrink-0 rounded-full bg-sky-400"/>}<ChevronRight className="ml-auto text-slate-500" size={16}/></button>
+ <span className="size-6 shrink-0" style={{color:avatarColor(profile)}}><Face profile={profile}/></span><span className="truncate">{profile.alias.trim()||profile.name||t('dot.title')}</span>
+ <span className="ml-auto flex shrink-0 items-center gap-2">
+   {unread>0&&<span role="status" aria-label={t('dot.unread')+' '+unread}
+     className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--theme-accent)] px-1.5 text-xs font-semibold tabular-nums text-[var(--theme-on-accent)]">
+     {unread>99?'99+':unread}
+   </span>}
+   <ChevronRight className="text-slate-500" size={16}/>
+ </span></button>
  {createPortal(<Workspace d={d} profile={profile} save={save} open={open} close={()=>{setOpen(false);onOpenSidebar?.(()=>setOpen(true))}}/>,document.body)}
  </>
 }

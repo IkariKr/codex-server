@@ -42,7 +42,7 @@ async function openChat(page: Page, count = 1, delayed = false, stayClosed=false
     body: "export {DotEntry as default} from '/src/components/DotEntry.tsx'",
   }))
   await page.goto('/')
-  const entry = page.locator('button').filter({hasText:/^(你的 dot|EVA)$/}).first()
+  const entry = page.locator('button').filter({hasText:/^(你的 dot|EVA)(?:99[+]|[0-9]+)?$/}).first()
   if(!stayClosed) await entry.click()
   const list = page.getByTestId('dot-list')
   if(!delayed&&!stayClosed) await expect(list.getByText('消息 '+count,{exact:true})).toBeVisible()
@@ -198,9 +198,21 @@ test('preloads before first click and keeps receiving while closed',async({page}
  await page.getByTestId('dot-close').click()
  await page.clock.fastForward(660000)
  update(false,[{Role:'dot',Time:'11:00',Text:'最新消息'}])
- await expect(entry.getByLabel('有新消息')).toBeVisible()
+ const badge=entry.getByLabel('有新消息')
+ await expect(badge).toHaveText('1')
+ const batch=[
+   {Role:'dot',Time:'11:00',Text:'最新消息'},
+   {Role:'you',Time:'11:01',Text:'你好'},
+   {Role:'dot',Time:'11:02',Text:'第一条'},
+   {Role:'dot',Time:'11:02',Text:'第二条'},
+ ]
+ update(false,batch)
+ await expect(badge).toHaveText('3')
+ update(false,batch)
+ update(false,[...batch.slice(1,3),{...batch[3],Text:'第二条完成'},{Role:'dot',Time:'11:03',Text:'第三条'}])
+ await expect(badge).toHaveText('4')
  await entry.click()
- await expect(list.getByText('最新消息')).toBeVisible()
+ await expect(list.getByText('第三条')).toBeVisible()
  await expect(entry.getByLabel('有新消息')).toHaveCount(0)
  expect(sockets).toHaveLength(1)
 })

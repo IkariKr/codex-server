@@ -9,6 +9,30 @@ export function stripReceipt(items:Message[]){
 }
 const same = (a:Message,b:Message) => a.Role===b.Role && a.Time===b.Time && a.Text===b.Text
 
+// Live snapshots are rolling windows without message IDs. Anchor on the
+// previous tail, allowing the last response to grow while it streams.
+export function newReplies(before:Message[],after:Message[]){
+ const tail=before.at(-1)
+ let start=0
+ if(tail){
+   let best=-1
+   for(let i=0;i<after.length;i++){
+     const m=after[i]
+     const streaming=tail.Role==='dot'&&m.Role==='dot'&&tail.Time===m.Time&&
+       (m.Text.startsWith(tail.Text)||tail.Text.startsWith(m.Text))
+     if(!same(tail,m)&&!streaming)continue
+     const overlap=Math.min(i,before.length-1)
+     if(!before.slice(-overlap-1,-1).every((row,j)=>same(row,after[i-overlap+j])))continue
+     if(overlap>best){best=overlap;start=i+1}
+   }
+   if(!start){
+     const anchor=after.findIndex(m=>same(tail,m))
+     if(anchor>=0)start=anchor+1
+   }
+ }
+ return after.slice(start).filter(m=>m.Role==='dot').length
+}
+
 // Terminal pages overlap. Match sequences, keeping repeated messages inside a page.
 export function joinPages(left:Message[],right:Message[]){
   for(let n=Math.min(left.length,right.length);n>0;n--){
