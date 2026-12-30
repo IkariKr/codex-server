@@ -200,3 +200,12 @@ html .prose-codex .md-preview.md-clipped:not(.md-at-end) {
   border-right: 1.5px solid; border-bottom: 1.5px solid;
 }
 .md-expand[aria-expanded=true]::after { transform: rotate(225deg) translateY(-2px); }
+
+.user-bubble[aria-expanded] { cursor: pointer; }
+.user-bubble:not([aria-expanded=true]) > .bubble-window {
+  max-height: min(16lh, 55svh);
+}
+.user-bubble[aria-expanded=false] > .bubble-window {
+  overflow: clip;
+  mask-image: linear-gradient(black 76%, transparent);
+}

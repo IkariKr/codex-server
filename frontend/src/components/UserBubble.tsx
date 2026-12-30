@@ -2,7 +2,7 @@ import { useCodePreview } from '../utils/codeBlock';
 import { t } from '../i18n.ts';
 import { copyText } from '../utils/clipboard';
 import { renderSafeMarkdown } from '../utils/markdown';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Pencil, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ThreadItem, TurnRecord } from '../types';
 import { messageParts } from '../messageEdit';
@@ -33,14 +33,56 @@ export function UserBubble({ item, turn, controls }: {
   const { text, images, fileLabels: labels } = messageParts(item);
   const html = useMemo(() => text && renderSafeMarkdown(text, 'user'), [text]);
   const preview = useCodePreview(html || '');
+  const body = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const hasBody = !!text || labels.length > 0;
+  useLayoutEffect(() => {
+    const node = body.current;
+    const viewport = node?.parentElement;
+    if (!node || !viewport || expanded) return;
+    const measure = () => setLong(node.offsetHeight > viewport.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [hasBody, expanded]);
+  function toggle() {
+    const bubble = body.current?.parentElement;
+    if (expanded && bubble && bubble.getBoundingClientRect().top < 0) bubble.scrollIntoView({block:'start'});
+    setExpanded(!expanded);
+  }
   const first = turn?.items.find(i => i.type === 'userMessage') === item;
   const action = 'inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-slate-800 hover:text-white disabled:opacity-40';
   return (
     <div className="group/message flex flex-col items-end">
       <MessageImages images={images} />
-      {(text || labels.length > 0) && <div className="user-bubble max-w-[88%] rounded-2xl rounded-br-sm border border-sky-500/25 bg-sky-500/15 px-3.5 py-2.5 text-sm text-slate-100 sm:max-w-[78%]">
-        {html && <div ref={preview} className="prose-codex leading-relaxed" dangerouslySetInnerHTML={{ __html: html }} />}
-        {labels.map((label, i) => <div key={i} className="break-all text-xs text-sky-300">{label}</div>)}
+      {hasBody && <div
+        role={long ? 'button' : undefined} tabIndex={long ? 0 : undefined}
+        aria-expanded={long ? expanded : undefined}
+        onFocus={event => {
+          if (long && !expanded && event.target !== event.currentTarget && event.target.matches(':focus-visible')) setExpanded(true);
+        }}
+        onClick={event => {
+          if ((event.target as Element).closest('.md-expand') && long) setExpanded(true);
+          if (!long || !window.getSelection()?.isCollapsed ||
+              (event.target as Element).closest('a,button,input,textarea,select,summary')) return;
+          toggle();
+        }}
+        onKeyDown={event => {
+          if (long && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            toggle();
+          }
+        }}
+        className="user-bubble max-w-[88%] rounded-2xl rounded-br-sm border border-sky-500/25 bg-sky-500/15 px-3.5 py-2.5 text-sm text-slate-100 sm:max-w-[78%]">
+        <div className="bubble-window leading-relaxed">
+          <div ref={body} className="bubble-body leading-relaxed">
+            {html && <div ref={preview} className="prose-codex leading-relaxed" dangerouslySetInnerHTML={{ __html: html }} />}
+            {labels.map((label, i) => <div key={i} className="break-all text-xs text-sky-300">{label}</div>)}
+          </div>
+        </div>
       </div>}
       {(text || first) && <div className="flex items-center text-slate-400 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/message:opacity-100 focus-within:opacity-100">
         {result === 'error' && <span className="text-xs text-rose-300">{t('files.copyError')}</span>}

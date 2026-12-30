@@ -596,3 +596,25 @@ test('opening a thread waits for history before showing the first-message hint',
   release()
   await expect(history).toContainText('发送第一条消息')
 })
+
+test('long user bubbles fade, expand on tap and copy the full source', async ({page}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator,'clipboard',{value:{
+    writeText: async (text:string) => sessionStorage.setItem('bubble-copy',text),
+  }}))
+  const {notify} = await openApp(page,true)
+  const text = '第一行\n' + '换行的长消息\n'.repeat(40) + '最后一行'
+  notify('item/completed',{threadId:'test',turnId:'a',item:{type:'userMessage',id:'long',content:[{type:'text',text}]}})
+  const bubble = page.locator('.user-bubble')
+  const body = bubble.locator('.bubble-window')
+  await expect(bubble).toHaveAttribute('aria-expanded','false')
+  await expect(body).not.toHaveCSS('mask-image','none')
+  expect(await body.evaluate(el => el.clientHeight <= innerHeight * .55 + 1)).toBe(true)
+  await page.getByRole('button',{name:'复制消息',exact:true}).click()
+  expect(await page.evaluate(() => sessionStorage.getItem('bubble-copy'))).toBe(text)
+  await bubble.tap()
+  await expect(bubble).toHaveAttribute('aria-expanded','true')
+  await expect(body).toHaveCSS('mask-image','none')
+  expect(await body.evaluate(el => el.clientHeight === el.scrollHeight)).toBe(true)
+  await bubble.tap()
+  await expect(bubble).toHaveAttribute('aria-expanded','false')
+})
