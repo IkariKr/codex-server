@@ -65,7 +65,11 @@ export function UserBubble({ item, turn, controls }: {
           if (long && !expanded && event.target !== event.currentTarget && event.target.matches(':focus-visible')) setExpanded(true);
         }}
         onClick={event => {
-          if ((event.target as Element).closest('.md-expand') && long) setExpanded(true);
+          const code = (event.target as Element).closest('.md-preview[aria-expanded]');
+          if (code) {
+            if (long && code.getAttribute('aria-expanded') === 'true') setExpanded(true);
+            return;
+          }
           if (!long || !window.getSelection()?.isCollapsed ||
               (event.target as Element).closest('a,button,input,textarea,select,summary')) return;
           toggle();

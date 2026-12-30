@@ -74,14 +74,10 @@ export function useCodePreview(html: string) {
     const cleanup: (() => void)[] = []
     root.current?.querySelectorAll<HTMLElement>('.md-snippet > pre').forEach((pre,index) => {
       const block = pre.parentElement!
-      const toggle = document.createElement('button')
-      toggle.type = 'button'
-      toggle.className = 'md-expand'
       const preview = document.createElement('div')
       preview.className = 'md-preview'
       pre.before(preview)
       preview.append(pre)
-      block.append(toggle)
       function updateFade() {
         preview.classList.toggle('md-at-end', preview.scrollTop + preview.clientHeight >= preview.scrollHeight - 1)
       }
@@ -94,11 +90,24 @@ export function useCodePreview(html: string) {
         const open = expanded.current.has(index)
         preview.classList.toggle('md-clipped', tall && !open)
         if (tall && !open) updateFade()
-        toggle.hidden = !tall
-        toggle.setAttribute('aria-expanded', String(open))
-        toggle.textContent = t(open ? 'core.collapseCode' : 'core.expandCode')
+        if (tall) {
+          preview.tabIndex = 0
+          preview.setAttribute('role', 'button')
+          preview.setAttribute('aria-expanded', String(open))
+          preview.setAttribute('aria-label', t(open ? 'core.collapseCode' : 'core.expandCode'))
+        } else {
+          for (const attr of ['tabindex','role','aria-expanded','aria-label']) preview.removeAttribute(attr)
+        }
       }
-      toggle.onclick = () => {
+      preview.onkeydown = event => {
+        if (event.target !== preview || !preview.hasAttribute('aria-expanded')) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          if (!event.repeat) preview.click()
+        }
+      }
+      preview.onclick = () => {
+        if (!preview.hasAttribute('aria-expanded') || window.getSelection()?.isCollapsed === false) return
         if (expanded.current.has(index)) expanded.current.delete(index)
         else expanded.current.add(index)
         update()
@@ -110,7 +119,6 @@ export function useCodePreview(html: string) {
       observer.observe(pre)
       cleanup.push(() => {
         observer.disconnect()
-        toggle.remove()
         preview.replaceWith(pre)
       })
     })

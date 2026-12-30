@@ -187,19 +187,10 @@ html .prose-codex .md-preview.md-clipped {
   scrollbar-width: thin;
 }
 html .prose-codex .md-preview.md-clipped:not(.md-at-end) {
-  mask-image: linear-gradient(black 88%, transparent);
+  mask-image: linear-gradient(black 76%, transparent);
 }
-.prose-codex .md-expand:not([hidden]) {
-  display: flex; align-items: center; justify-content: center; gap: .65em;
-  width: 100%; min-height: 44px; color: var(--theme-fg);
-  font-size: .85rem; font-weight: 500; cursor: pointer;
-  border-top: 1px solid var(--theme-border);
-}
-.md-expand::after {
-  content: ''; width: .52em; height: .52em; transform: rotate(45deg) translateY(-2px);
-  border-right: 1.5px solid; border-bottom: 1.5px solid;
-}
-.md-expand[aria-expanded=true]::after { transform: rotate(225deg) translateY(-2px); }
+.md-preview[aria-expanded] { cursor: pointer; }
+.md-preview[aria-expanded]:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: -2px; }
 
 .user-bubble[aria-expanded] { cursor: pointer; }
 .user-bubble:not([aria-expanded=true]) > .bubble-window {
