@@ -71,6 +71,7 @@ export default {
   'input.goalNow': ['当前目标 · {goal}', '目前目標 · {goal}', 'Current goal · {goal}'],
   'input.noGoal': ['暂无目标，输入 /goal 后加目标内容即可设置', '尚無目標，輸入 /goal 後加上目標內容即可設定', 'No goal yet. Type /goal followed by your goal.'],
   'input.sendFail': ['消息发送失败', '訊息傳送失敗', 'Failed to send message'],
+  'input.dropFiles': ['松开即可上传附件', '放開即可上傳附件', 'Drop files to upload'],
   'input.uploadFail': ['上传失败', '上傳失敗', 'Upload failed'],
   'input.suggest': ['快捷联想', '快速建議', 'Quick suggestions'],
   'input.attach': ['添加图片或文件', '附加圖片或檔案', 'Attach image or file'],

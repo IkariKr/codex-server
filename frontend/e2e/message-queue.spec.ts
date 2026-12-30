@@ -219,3 +219,51 @@ test('long queues keep input and actions reachable on narrow, short and landscap
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
 })
+
+test('desktop composer accepts dropped files and pasted screenshots without replacing the draft', async ({page}) => {
+  await page.setViewportSize({width:1280,height:800})
+  const {input,add,queue} = await openQueue(page)
+  const names: string[] = []
+  await page.route('**/api/upload', route => {
+    const name = route.request().postDataBuffer()?.toString('latin1').match(/filename="([^"]+)"/)?.[1] ?? ''
+    names.push(name)
+    return route.fulfill({json:{id:name,filename:name,path:'/uploads/'+name,isImage:name.endsWith('.png'),size:5}})
+  })
+  await input.fill('keep this')
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer()
+    data.items.add(new File(['hello'],'notes.txt',{type:'text/plain'}))
+    data.items.add(new File(['{}'],'config.json',{type:'application/json'}))
+    return data
+  })
+  await input.dispatchEvent('dragenter',{dataTransfer:transfer})
+  await expect(page.getByText('松开即可上传附件')).toBeVisible()
+  await input.dispatchEvent('dragleave',{dataTransfer:transfer})
+  await expect(page.getByText('松开即可上传附件')).toHaveCount(0)
+  await input.dispatchEvent('dragenter',{dataTransfer:transfer})
+  await input.dispatchEvent('dragover',{dataTransfer:transfer})
+  await input.dispatchEvent('drop',{dataTransfer:transfer})
+  await expect(page.getByText('松开即可上传附件')).toHaveCount(0)
+  await expect(page.getByText('notes.txt',{exact:true})).toBeVisible()
+  await expect(add).toBeEnabled()
+  const paste = await input.evaluate(el => {
+    const data = new DataTransfer()
+    data.setData('text/plain','native text')
+    const dispatch = () => el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+    const text = dispatch()
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='),c=>c.charCodeAt(0))
+    data.items.add(new File([png],'image.png',{type:'image/png'}))
+    return [text,dispatch()]
+  })
+  expect(paste).toEqual([true,false])
+  await expect(input).toHaveValue('keep this')
+  await expect(page.getByAltText('image.png')).toBeVisible()
+  await expect(add).toBeEnabled()
+  expect(names).toEqual(['notes.txt','config.json','image.png'])
+  await add.click()
+  await expect.poll(() => queue.items.length).toBe(1)
+  expect(queue.items[0].params).toMatchObject({input:[
+    {type:'localImage',path:'/uploads/image.png'},
+    {type:'text',text:'keep this\n[attached file: /uploads/notes.txt]\n[attached file: /uploads/config.json]'},
+  ]})
+})

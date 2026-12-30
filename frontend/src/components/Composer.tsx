@@ -17,9 +17,18 @@ import { ContextMeter } from './ContextMeter';
 import type { ContextUsage } from '../contextUsage';
 import { AttachmentStrip, type DraftAttachment } from './AttachmentStrip';
 import { useImperativeHandle, useLayoutEffect, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ListPlus, Paperclip, Send, Square, X } from 'lucide-react';
+import { ListPlus, Paperclip, Send, Square, Upload, X } from 'lucide-react';
 import type { ModelInfo, UploadedAttachment } from '../types';
 import { uploadAttachment, UnauthorizedError } from '../api/client';
+
+function transferFiles(data: DataTransfer): File[] {
+  // Clipboard providers may expose a screenshot only as a file item.
+  if (data.files.length) return Array.from(data.files);
+  return Array.from(data.items).flatMap(item => {
+    const file = item.kind === 'file' && item.getAsFile();
+    return file ? [file] : [];
+  });
+}
 
 // Async uploads and queue edits always finish against the originating thread.
 function useThreadValue<T>(threadId: string | null, initial: T) {
@@ -150,6 +159,13 @@ export function Composer({
   const [sending, setSending] = useThreadValue(threadId, false);
   const [errorText, setErrorText] = useThreadValue<string | null>(threadId, null);
   const composingRef = useRef(false);
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const dragDepth = useRef(0);
+  function clearDrag() {
+    dragDepth.current = 0;
+    setDraggingFiles(false);
+  }
+  useEffect(clearDrag, [threadId]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const selectedModel = selection.model;
@@ -377,8 +393,9 @@ export function Composer({
     }
   }
 
-  function handleFileChange(files: FileList | null) {
-    if (!files?.length) return;
+  function handleFileChange(files: FileList | File[] | null) {
+    if (!files?.length || editorDisabled || sending) return;
+    if (offline) return setErrorText(t('core.offline'));
     const batch = Array.from(files, file => {
       const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
       if (preview) previews.current.add(preview);
@@ -407,8 +424,35 @@ export function Composer({
             </button>
           </div>
         )}
-        <div className="composer-shell rounded-[23px] bg-[var(--theme-panel)] p-0.5 pb-0">
+        <div
+          onDragEnter={event => {
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            dragDepth.current++;
+            setDraggingFiles(true);
+          }}
+          onDragOver={event => {
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = inputDisabled || sending ? 'none' : 'copy';
+          }}
+          onDragLeave={() => {
+            if (dragDepth.current && --dragDepth.current === 0) clearDrag();
+          }}
+          onDrop={event => {
+            clearDrag();
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            handleFileChange(transferFiles(event.dataTransfer));
+            textarea.current?.focus({ preventScroll: true });
+          }}
+          className="composer-shell rounded-[23px] bg-[var(--theme-panel)] p-0.5 pb-0">
           <div className="composer-card relative rounded-[20px] border border-slate-700/45 bg-[color-mix(in_srgb,var(--theme-card)_42%,var(--theme-panel))] px-2 pt-1.5 pb-1 focus-within:border-sky-500/40">
+            {draggingFiles && !inputDisabled && !sending && (
+              <div role="status" className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center gap-2 rounded-[20px] border-2 border-[var(--theme-accent)] bg-[color-mix(in_srgb,var(--theme-accent)_14%,var(--theme-panel))] text-sm font-medium text-[var(--theme-fg)]">
+                <Upload className="size-4" />{t('input.dropFiles')}
+              </div>
+            )}
             {visible && options.length > 0 && (
               <div ref={menu} role="listbox" id="quick-actions" aria-label={t('input.suggest')}
                 className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(34dvh,17rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-[#151d2c] p-1 shadow-xl">
@@ -454,6 +498,12 @@ export function Composer({
                 rows={1}
                 value={text}
                 disabled={editorDisabled || sending}
+                onPaste={event => {
+                  const files = transferFiles(event.clipboardData);
+                  if (!files.length) return;
+                  event.preventDefault();
+                  handleFileChange(files);
+                }}
                 onChange={(e) => {
                   setText(e.target.value);
                   setCaret(e.target.selectionStart);
