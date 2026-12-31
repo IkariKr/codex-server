@@ -7,7 +7,7 @@ import { preferences, usePreferences } from './preferences'
 import { filterEfforts, emptySelection, selectModel, fastTier, readSelection, saveSelection, type Selection } from './modelSelection';
 import { useModelUsage } from './components/ModelUsage';
 import { t as tr } from './i18n.ts';
-import { findLastThread, lastThread, rememberThread } from './startup';
+import { findLastThread, lastDraftCwd, lastThread, rememberDraftCwd, rememberThread } from './startup';
 import { contextUsage, type ContextUsage } from './contextUsage';
 import { hydrateLive, reconcileTurns } from './threadSync';
 import { collaboration, completedPlan, mergeFinalItems, planRequest, implementOption } from './planMode';
@@ -17,7 +17,7 @@ import type { Edit, EditControls } from './components/UserBubble';
 import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
 import { asyncPrompts, formatAnswers } from './asyncPrompts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings } from 'lucide-react';
+import { Folder, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings } from 'lucide-react';
 import { CodexWSClient, getAuthStatus, logout, UnauthorizedError, type Envelope, type RPCError } from './api/client';
 import { ApprovalModal } from './components/ApprovalModal';
 import { ChatView } from './components/ChatView';
@@ -65,6 +65,18 @@ export function App() {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [archivedThreads, setArchivedThreads] = useState<ThreadSummary[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [draftCwd, setDraftCwdState] = useState<string | null>(() =>
+    preferences().startDot ? null : lastDraftCwd(),
+  );
+  const draftCwdRef = useRef<string | null>(draftCwd);
+  draftCwdRef.current = draftCwd;
+  const setDraftCwd = useCallback((cwd: string | null) => {
+    draftCwdRef.current = cwd;
+    setDraftCwdState(cwd);
+    rememberDraftCwd(cwd);
+  }, []);
+  const draftKey = draftCwd ? 'draft:' + draftCwd : null;
+  const composerKey = activeThreadId ?? draftKey;
   const [turnsByThread, setTurnsByThread] = useState<Record<string, TurnRecord[]>>({});
   const [livePlanByThread, setLivePlanByThread] = useState<Record<string, string>>({});
   const [pendingRequests, setPendingRequests] = useState<PendingServerRequest[]>([]);
@@ -73,22 +85,24 @@ export function App() {
   const {hiddenEfforts}=usePreferences()
   const pickerModels=useMemo(()=>models.map(model=>filterEfforts(model,hiddenEfforts)),[models,hiddenEfforts])
   const selection = useMemo(() => {
-    const prev = activeThreadId ? choices.get(activeThreadId) ?? readSelection(activeThreadId) : emptySelection;
+    const prev = composerKey
+      ? choices.get(composerKey) ?? (activeThreadId ? readSelection(activeThreadId) : emptySelection)
+      : emptySelection;
     const models=pickerModels
     const saved = models.find(m => m.model === prev.model);
     const model = saved ?? models.find(m => m.isDefault) ?? models[0];
     return model ? selectModel(model, saved ? prev : emptySelection) : emptySelection;
-  }, [activeThreadId, choices, pickerModels]);
+  }, [activeThreadId, composerKey, choices, pickerModels]);
   function setSelection(next: Selection) {
-    if (!activeThreadId) return;
-    setChoices(prev => new Map(prev).set(activeThreadId, next));
-    saveSelection(activeThreadId, next);
+    if (!composerKey) return;
+    setChoices(prev => new Map(prev).set(composerKey, next));
+    if (activeThreadId) saveSelection(activeThreadId, next);
   }
   const {model: selectedModel, effort} = selection;
   const [modes, setModes] = useState<Record<string, 'default' | 'plan'>>({});
-  const mode = modes[activeThreadId || ''] || 'default';
+  const mode = modes[composerKey || ''] || 'default';
   const setMode = (next: 'default' | 'plan') => {
-    if (activeThreadId) setModes(prev => ({ ...prev, [activeThreadId]: next }));
+    if (composerKey) setModes(prev => ({ ...prev, [composerKey]: next }));
   };
   const [planTurns, setPlanTurns] = useState<Record<string, string>>({});
   const startup = useRef(true);
@@ -362,7 +376,8 @@ export function App() {
       setReceipts(prev => ({...prev,...activeRes.readStates}));
       setThreads(prev => refreshThreads(prev, activeRes.data));
       setThreadsCursor(activeRes.nextCursor || null);
-      const saved = startup.current && preferences().restore && !preferences().startDot ? lastThread() : null;
+      const restoringDraft = startup.current && Boolean(draftCwdRef.current);
+      const saved = startup.current && !restoringDraft && preferences().restore && !preferences().startDot ? lastThread() : null;
       // An active-list match is already verified. Start subscribing while archives load.
       const recent = activeRes.data.find(row => row.id === saved);
       const preload = recent ? loadThreadHistory(client, recent.id, true) : null;
@@ -375,27 +390,31 @@ export function App() {
         setArchivedCursor(page.nextCursor || null);
       });
       if (startup.current) {
-        const older = recent ? null : await archive;
-        if (!current() || !startup.current) return;
-        if (!recent && !older && saved) throw new Error('archive unavailable');
-        const target = recent ?? await findLastThread(saved, activeRes.data, older?.data ?? [], async id => {
-          const page = await client.rpc<Page>('thread/list', {
-            includedThreadIds: [id], archived: false, limit: 1,
-          });
-          return page.data;
-        });
-        if (!startup.current || !current()) return;
-        if (target) {
-          const ok = await (preload ?? loadThreadHistory(client, target.id, true));
-          if (!startup.current || !current()) return;
-          if (!ok) throw new Error('restore failed');
-          setThreads(prev => mergeThreads(prev, [target]));
-          setActiveThreadId(target.id);
+        if (draftCwdRef.current) {
+          startup.current = false;
         } else {
-          if (saved && lastThread() === saved) rememberThread(null);
-          setSidebarOpen(Boolean(activeRes.data.length || older?.data.length));
+          const older = recent ? null : await archive;
+          if (!current() || !startup.current) return;
+          if (!recent && !older && saved) throw new Error('archive unavailable');
+          const target = recent ?? await findLastThread(saved, activeRes.data, older?.data ?? [], async id => {
+            const page = await client.rpc<Page>('thread/list', {
+              includedThreadIds: [id], archived: false, limit: 1,
+            });
+            return page.data;
+          });
+          if (!startup.current || !current()) return;
+          if (target) {
+            const ok = await (preload ?? loadThreadHistory(client, target.id, true));
+            if (!startup.current || !current()) return;
+            if (!ok) throw new Error('restore failed');
+            setThreads(prev => mergeThreads(prev, [target]));
+            setActiveThreadId(target.id);
+          } else {
+            if (saved && lastThread() === saved) rememberThread(null);
+            setSidebarOpen(Boolean(activeRes.data.length || older?.data.length));
+          }
+          startup.current = false;
         }
-        startup.current = false;
       }
       setLanding('ready');
       await archived;
@@ -711,6 +730,7 @@ export function App() {
     setLanding('ready');
     returnToDotRef.current = null;
     dot.setOpen(false);
+    setDraftCwd(null);
     setActiveThreadId(threadId);
     if (clientRef.current) {
       if (activeThreadRef.current !== threadId || !turnsByThread[threadId] || historyStatus[threadId] === 'error') {
@@ -720,33 +740,17 @@ export function App() {
     }
   };
 
-  const handleNewThread = async (cwd: string) => {
+  const handleNewThread = (cwd: string) => {
     startup.current = false;
     setLanding('ready');
     returnToDotRef.current = null;
     dot.setOpen(false);
-    const client = clientRef.current;
-    if (!client) return;
-    try {
-      const res = await client.rpc<{ thread: ThreadSummary }>('thread/start', {
-        cwd,
-        persistExtendedHistory: true,
-        experimentalRawEvents: false,
-      });
-      if (res?.thread) {
-        const threadId = res.thread.id
-        const defaults = await readDefaults(client, models, cwd).catch(()=>null)
-        if (defaults) {
-          saveSelection(threadId, defaults)
-          setChoices(prev => new Map(prev).set(threadId, defaults))
-        }
-        setThreads((prev) => [res.thread, ...prev.filter((x) => x.id !== res.thread.id)]);
-        setTurnsByThread((prev) => ({ ...prev, [res.thread.id]: res.thread.turns || [] }));
-        setActiveThreadId(res.thread.id);
-      }
-    } catch (err) {
-      alert(err instanceof Error ? err.message : tr('core.startError'));
-    }
+    setSideChatOpen(false);
+    setActiveThreadId(null);
+    setDraftCwd(cwd);
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLTextAreaElement>('[data-composer] textarea')?.focus();
+    });
   };
 
   const handleArchiveThread = async (threadId: string, unarchive?: boolean) => {
@@ -767,6 +771,7 @@ export function App() {
     setLanding('ready');
     returnToDotRef.current = null;
     dot.setOpen(false);
+    setDraftCwd(null);
     const client = clientRef.current;
     if (!client) throw new Error(tr('core.offline'));
     const res = await client.rpc<{ thread: ThreadSummary }>('thread/fork', {
@@ -824,7 +829,31 @@ export function App() {
   };
   const handleSend = async (text: string, attachments: UploadedAttachment[], replacement?: UserInputPart[], sendMode = mode, skills: QueueDraft['skills'] = [], enqueueId?: string) => {
     const client = clientRef.current;
-    if (!client || !activeThreadId) throw new Error(tr('core.offline'));
+    if (!client || (!activeThreadId && !draftCwd)) throw new Error(tr('core.offline'));
+
+    let targetThreadId = activeThreadId;
+    let createdThread = false;
+    if (!targetThreadId && draftCwd) {
+      const res = await client.rpc<{ thread: ThreadSummary }>('thread/start', {
+        cwd: draftCwd,
+        persistExtendedHistory: true,
+        experimentalRawEvents: false,
+      });
+      if (!res?.thread) throw new Error(tr('core.startError'));
+      targetThreadId = res.thread.id;
+      createdThread = true;
+      saveSelection(targetThreadId, selection);
+      setChoices((prev) => new Map(prev).set(targetThreadId!, selection));
+      if (sendMode !== 'default') {
+        setModes((prev) => ({ ...prev, [targetThreadId!]: sendMode }));
+      }
+      setThreads((prev) => [res.thread, ...prev.filter((x) => x.id !== res.thread.id)]);
+      setTurnsByThread((prev) => ({ ...prev, [res.thread.id]: res.thread.turns || [] }));
+      activeThreadRef.current = targetThreadId;
+      setDraftCwd(null);
+      setActiveThreadId(targetThreadId);
+    }
+    if (!targetThreadId) throw new Error(tr('core.offline'));
 
     const input: UserInputPart[] = replacement || [...skills];
     const fileNotes: string[] = [];
@@ -841,9 +870,9 @@ export function App() {
     }
 
     const id = 'local-' + ++draftId.current;
-    const current = replacement ? undefined : activeTurn;
+    const current = replacement || createdThread ? undefined : activeTurn;
     const turnParams: Record<string, unknown> = {
-      threadId: activeThreadId,
+      threadId: targetThreadId,
       input,
       effort: effort || undefined,
       serviceTier: selection.fast ? fastTier(models.find(m => m.model === selectedModel)) ?? 'default' : 'default',
@@ -860,26 +889,26 @@ export function App() {
     }
 
     const draft: LocalDraft = {
-      threadId: activeThreadId, turnId: current?.id,
+      threadId: targetThreadId, turnId: current?.id,
       item: { id, type: 'userMessage', content: input },
-      known: new Set(activeTurns.flatMap(t => t.items.filter(i => i.type === 'userMessage').map(i => i.id))),
+      known: new Set(createdThread ? [] : activeTurns.flatMap(t => t.items.filter(i => i.type === 'userMessage').map(i => i.id))),
     };
     setDrafts(prev => [...prev, draft]);
-    setSent(prev => ({ threadId: activeThreadId, sequence: prev.sequence + 1 }));
+    setSent(prev => ({ threadId: targetThreadId, sequence: prev.sequence + 1 }));
     try {
       const runningTurn = current;
       if (runningTurn) {
         await client.rpc('turn/steer', {
-          threadId: activeThreadId,
+          threadId: targetThreadId,
           expectedTurnId: runningTurn.id,
           input,
         });
         return;
       }
 
-      if (!replacement && activeThread?.status?.type === 'notLoaded') {
+      if (!replacement && !createdThread && activeThread?.status?.type === 'notLoaded') {
         await client.rpc('thread/resume', {
-          threadId: activeThreadId,
+          threadId: targetThreadId,
           excludeTurns: true,
           persistExtendedHistory: true,
         });
@@ -887,13 +916,13 @@ export function App() {
 
       const { turn } = await client.rpc<{ turn: TurnRecord }>('turn/start', turnParams);
       if (turn?.id) {
-        setPlanTurns(prev => ({ ...prev, [activeThreadId]: sendMode === 'plan' ? turn.id : '' }));
+        setPlanTurns(prev => ({ ...prev, [targetThreadId]: sendMode === 'plan' ? turn.id : '' }));
         setDrafts(prev => prev.map(d => d.item.id === id ? { ...d, turnId: turn.id } : d));
-        const read = historyReads.current.get(activeThreadId);
+        const read = historyReads.current.get(targetThreadId);
         if (read) read.changed = true;
         setTurnsByThread(prev => ({
           ...prev,
-          [activeThreadId]: ensureTurn(prev[activeThreadId] || [], turn.id, turn),
+          [targetThreadId]: ensureTurn(prev[targetThreadId] || [], turn.id, turn),
         }));
       }
     } catch (error) {
@@ -1026,6 +1055,16 @@ export function App() {
       document.removeEventListener('visibilitychange', resume);
     };
   }, [activeThreadId, timeline, effectiveConnected, blocked, loadThreadHistory]);
+
+  useEffect(() => {
+    const client = clientRef.current;
+    if (!draftCwd || !effectiveConnected || !client || !models.length) return;
+    const key = 'draft:' + draftCwd;
+    void readDefaults(client, models, draftCwd).then((defaults) => {
+      if (!defaults) return;
+      setChoices((prev) => (prev.has(key) ? prev : new Map(prev).set(key, defaults)));
+    }).catch(() => {});
+  }, [draftCwd, effectiveConnected, models]);
 
   useEffect(() => {
     const client = clientRef.current;
@@ -1232,10 +1271,10 @@ export function App() {
 
   return (
     <div data-workspace className="relative flex h-full w-full overflow-hidden bg-(--theme-panel) text-slate-100 lg:[--bar-height:40px] lg:pt-(--bar-height)">
-      {settingsOpen && <SettingsSheet cwd={activeThread?.cwd} threadId={activeThreadId ?? undefined} client={clientRef.current} models={models} usage={modelUsage} selection={selection} close={()=>setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsSheet cwd={activeThread?.cwd ?? draftCwd ?? undefined} threadId={activeThreadId ?? undefined} client={clientRef.current} models={models} usage={modelUsage} selection={selection} close={()=>setSettingsOpen(false)} />}
       <Sidebar hidden={sidebarHidden} desktop={connection.wide} connected={effectiveConnected} activeTurnRunning={isTurnActive}
         dot={dot} dotActive={desktopDotOpen}
-        onEnterDot={() => { returnToDotRef.current = null; }}
+        onEnterDot={() => { returnToDotRef.current = null; setDraftCwd(null); }}
         onDismiss={() => {
           const resume = returnToDotRef.current;
           returnToDotRef.current = null;
@@ -1261,7 +1300,7 @@ export function App() {
         onClose={() => { returnToDotRef.current = null; setSidebarOpen(false); }}
         onLoadMore={(arch) => void handleLoadMore(arch)}
         onSelectThread={(id) => void handleSelectThread(id)}
-        onNewThread={(cwd) => void handleNewThread(cwd)}
+        onNewThread={(cwd) => handleNewThread(cwd)}
         onPinThread={handlePinThread}
         onMarkThread={handleMarkThread}
         onRenameThread={handleRenameThread}
@@ -1305,17 +1344,19 @@ export function App() {
             </div>}
             {!connection.inSidebar && indicator}
             <div className="min-w-0">
-              <div data-thread-title title={desktopDotOpen ? undefined : activeThread?.cwd} className="truncate text-sm font-medium text-slate-100">
-                {!desktopDotOpen && connection.wide && activeThread?.cwd && <>{folderLabel(activeThread.cwd)}<span className="mx-2 text-slate-400">/</span></>}
+              <div data-thread-title title={desktopDotOpen ? undefined : (activeThread?.cwd ?? draftCwd ?? undefined)} className="truncate text-sm font-medium text-slate-100">
+                {!desktopDotOpen && connection.wide && (activeThread?.cwd ?? draftCwd) && <>{folderLabel((activeThread?.cwd ?? draftCwd)!)}<span className="mx-2 text-slate-400">/</span></>}
                 {desktopDotOpen
                   ? null
                   : activeThread
                     ? (activeThread.name || activeThread.preview || tr('core.chat')).replace(/\s+/g, ' ').trim()
-                    : connection.wide ? null : 'Codex Server'}
+                    : draftCwd
+                      ? tr('core.new')
+                      : connection.wide ? null : 'Codex Server'}
               </div>
-              {!connection.wide && activeThread && (
+              {!connection.wide && (activeThread || draftCwd) && (
                 <div className="truncate font-mono text-[11px] text-slate-400">
-                  {folderLabel(activeThread.cwd)} · {activeThread.cwd}
+                  {folderLabel((activeThread?.cwd ?? draftCwd)!)} · {activeThread?.cwd ?? draftCwd}
                 </div>
               )}
             </div>
@@ -1340,6 +1381,7 @@ export function App() {
                 type="button"
                 onClick={() => void logout().then(() => {
                   clearDrafts();
+                  rememberDraftCwd(null);
                   rememberThread(null);
                   window.location.reload();
                 })}
@@ -1369,6 +1411,52 @@ export function App() {
               dot.setOpen(false);
             }}
           />
+        ) : !activeThreadId && draftCwd ? (
+          <main data-chat-history data-welcome-screen className="flex flex-1 flex-col items-center justify-center gap-4 px-6 pb-8 text-center select-none">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 64 64"
+              className="h-12 w-12"
+              fill="none"
+            >
+              <rect width="64" height="64" rx="16" fill="#0B0F17" />
+              <rect
+                x="3"
+                y="3"
+                width="58"
+                height="58"
+                rx="13"
+                stroke="#38BDF8"
+                strokeOpacity="0.35"
+                strokeWidth="2"
+              />
+              <path
+                d="M20 23L31 32L20 41"
+                stroke="#38BDF8"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M33 41H45"
+                stroke="#FFFFFF"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+              />
+            </svg>
+            <h2 className="text-xl font-medium tracking-tight text-(--theme-fg) sm:text-2xl">
+              {tr('core.welcomeBack')}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setNewPathModal(true)}
+              title={draftCwd}
+              className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-(--theme-border) bg-(--theme-card)/60 px-3 py-1 text-xs text-(--theme-muted) transition-colors hover:bg-(--theme-card) hover:text-(--theme-fg)"
+            >
+              <Folder className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{folderLabel(draftCwd)}</span>
+            </button>
+          </main>
         ) : !activeThreadId ? (
           <main className="flex flex-1 flex-col items-center justify-center gap-4 px-5 text-center">
             {landing === 'loading' ? (
@@ -1471,7 +1559,7 @@ export function App() {
           />
         )}
 
-        <div hidden={!activeThreadId || desktopDotOpen} className="shrink-0">
+        <div hidden={(!activeThreadId && !draftCwd) || desktopDotOpen} className="shrink-0">
           <Composer quoteRef={mainQuote}
             speed={activeThreadId ? speeds[activeThreadId] : undefined}
             branchRevision={branchRevision}
@@ -1479,9 +1567,10 @@ export function App() {
             messages={messages}
             turnId={activeTurn?.id}
             threadId={activeThreadId}
+            draftKey={composerKey}
             usage={activeThreadId ? usage[activeThreadId] : null}
             offline={!effectiveConnected}
-            disabled={!activeThreadId || !!controls.draft}
+            disabled={(!activeThreadId && !draftCwd) || !!controls.draft}
             isTurnActive={isTurnActive}
             models={pickerModels}
             selection={selection} modelUsage={modelUsage}
@@ -1489,7 +1578,7 @@ export function App() {
             blockedReason={composerBlockedReason}
             onSelectionChange={setSelection}
             onModeChange={setMode}
-            cwd={activeThread?.cwd}
+            cwd={activeThread?.cwd ?? draftCwd ?? undefined}
             rpc={async (method, params) => {
               if (!clientRef.current) throw new Error(tr('core.offline'));
               return clientRef.current.rpc(method, params);

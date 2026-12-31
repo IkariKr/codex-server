@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findLastThread, lastThread, rememberThread } from './src/startup.ts';
+import { findLastThread, lastDraftCwd, lastThread, rememberDraftCwd, rememberThread } from './src/startup.ts';
 
 test('first visit, archived and visible threads need no lookup', async () => {
   const t = {id:'a'};
@@ -18,4 +18,7 @@ test('restore beyond first page only on exact active match', async () => {
 test('storage unavailable still allows startup', () => {
   assert.equal(lastThread(),null);
   rememberThread('a');
+  assert.equal(lastDraftCwd(),null);
+  rememberDraftCwd('/demo');
+  rememberDraftCwd(null);
 });

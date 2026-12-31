@@ -183,6 +183,8 @@ export default {
   'core.connectingCodex': ["正在连接 Codex…", "正在連線到 Codex…", "Connecting to Codex…"],
   'core.failedLoad': ["会话加载失败", "對話載入失敗", "Could not load conversations"],
   'core.resume': ["继续对话", "繼續對話", "Resume a conversation"],
+  'core.welcomeBack': ["欢迎回来。您想从哪里继续？", "歡迎回來。您想從哪裡繼續？", "Welcome back. Where would you like to continue?"],
+  'core.sendFirst': ["请先发送一条消息以创建会话。", "請先傳送一則訊息以建立對話。", "Send a message first to start the conversation."],
   'core.first': ["开始第一个会话", "開始第一個對話", "Start your first conversation"],
   'core.selectHint': ["从列表中选择会话，或在项目中开始新对话。", "從清單選擇對話，或在專案中開始新對話。", "Select a conversation from the list or start a new one in a project."],
   'core.firstHint': ["新建会话时，请填写电脑上的项目目录。", "新增對話時，請填寫電腦上的專案目錄。", "Enter a project directory on your computer to start a conversation."],

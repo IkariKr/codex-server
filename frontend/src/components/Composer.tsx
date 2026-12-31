@@ -56,6 +56,7 @@ interface Props {
   messages: MessageQueueState;
   turnId?: string;
   threadId: string | null;
+  draftKey?: string | null;
   usage?: ContextUsage | null;
   offline: boolean;
   disabled: boolean;
@@ -76,7 +77,7 @@ interface Props {
 
 export function Composer({
   quoteRef,
-  speed, branchRevision, client, threadId, usage, cwd, rpc, messages, turnId,
+  speed, branchRevision, client, threadId, draftKey, usage, cwd, rpc, messages, turnId,
   disabled, offline,
   isTurnActive,
   models,
@@ -89,9 +90,10 @@ export function Composer({
   onInterrupt,
   onUnauthorized,
 }: Props) {
-  const restored = useMemo(() => readDraft(threadId), [threadId]);
+  const draftScope = draftKey ?? threadId;
+  const restored = useMemo(() => readDraft(draftScope), [draftScope]);
   const restoredFiles = useMemo(() => restored.files.map(restoredAttachment), [restored]);
-  const [text, setText] = useThreadValue(threadId, restored.text);
+  const [text, setText] = useThreadValue(draftScope, restored.text);
   const prefs = usePreferences()
   const queuing = (isTurnActive && !prefs.steer) || (!isTurnActive && !!messages.queue?.items.length);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -134,7 +136,7 @@ export function Composer({
       viewport?.removeEventListener('resize', resize);
       column.style.maxHeight = '';
     };
-  }, [threadId, fallbackText]);
+  }, [draftScope, fallbackText]);
   useEffect(() => {
     const el = textarea.current!;
     const bar = thumb.current!;
@@ -155,8 +157,8 @@ export function Composer({
       bar.style.opacity = '0';
       el.removeEventListener('scroll', show);
     };
-  }, [threadId]);
-  const [attachments, setAttachments] = useThreadValue<DraftAttachment[]>(threadId, restoredFiles);
+  }, [draftScope]);
+  const [attachments, setAttachments] = useThreadValue<DraftAttachment[]>(draftScope, restoredFiles);
   const previews = useRef(new Set<string>());
   useEffect(() => {
     const urls = previews.current;
@@ -165,9 +167,9 @@ export function Composer({
   const uploading = attachments.some(item => !item.uploaded && !item.error);
   const hasDraft = !!text.trim() || attachments.length > 0;
   const incomplete = attachments.some(item => !item.uploaded);
-  const [restoringQueue, setRestoringQueue] = useThreadValue(threadId, false);
-  const [sending, setSending] = useThreadValue(threadId, false);
-  const [errorText, setErrorText] = useThreadValue<string | null>(threadId, null);
+  const [restoringQueue, setRestoringQueue] = useThreadValue(draftScope, false);
+  const [sending, setSending] = useThreadValue(draftScope, false);
+  const [errorText, setErrorText] = useThreadValue<string | null>(draftScope, null);
   const composingRef = useRef(false);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const dragDepth = useRef(0);
@@ -175,7 +177,7 @@ export function Composer({
     dragDepth.current = 0;
     setDraggingFiles(false);
   }
-  useEffect(clearDrag, [threadId]);
+  useEffect(clearDrag, [draftScope]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const selectedModel = selection.model;
@@ -190,15 +192,15 @@ export function Composer({
   const [dismissed, dismiss] = useState(false);
   const [index, highlight] = useState(0);
   const [catalog, setCatalog] = useState<{ cwd?: string; skills: Skill[] }>();
-  const [chosen, choose] = useThreadValue<Skill[]>(threadId, restored.skills);
+  const [chosen, choose] = useThreadValue<Skill[]>(draftScope, restored.skills);
   // The visible input clears optimistically. Keep the last saved draft until acknowledgement.
   useLayoutEffect(() => {
     if (sending) return;
-    saveDraft(threadId, {
+    saveDraft(draftScope, {
       text, skills: chosen,
       files: attachments.flatMap(item => item.uploaded ? [item.uploaded] : []),
     });
-  }, [threadId, text, chosen, attachments, sending]);
+  }, [draftScope, text, chosen, attachments, sending]);
   const [notice, setNotice] = useState('');
   const token = !dismissed && !inputDisabled && !sending && shortcut(text, caret);
   const visible = !!token;
@@ -208,7 +210,7 @@ export function Composer({
   useEffect(() => {
     setNotice('');
     dismiss(true);
-  }, [threadId]);
+  }, [draftScope]);
   useEffect(() => {
     if (!visible) return;
     let stale = false;
@@ -218,7 +220,7 @@ export function Composer({
     void reload()
     window.addEventListener('codex-skills-changed',reload)
     return () => { stale = true; window.removeEventListener('codex-skills-changed',reload) };
-  }, [visible, cwd, threadId]);
+  }, [visible, cwd, draftScope]);
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!visible) return;
@@ -237,26 +239,26 @@ export function Composer({
   const insertion = useRef<{ threadId: string | null; text: string; selectionStart: number; selectionEnd: number } | null>(null);
   function rememberSelection(field: HTMLTextAreaElement) {
     const { selectionStart, selectionEnd } = field;
-    insertion.current = { threadId, text: field.value, selectionStart, selectionEnd };
+    insertion.current = { threadId: draftScope, text: field.value, selectionStart, selectionEnd };
     setCaret(selectionStart);
   }
   const pendingCaret = useRef<{ threadId: string | null; pos: number } | null>(null);
   useLayoutEffect(() => {
     const pending = pendingCaret.current;
     pendingCaret.current = null;
-    if (pending && pending.threadId === threadId) {
+    if (pending && pending.threadId === draftScope) {
       textarea.current?.setSelectionRange(pending.pos, pending.pos);
     }
   });
 
   useImperativeHandle(quoteRef, () => (selected: string) => {
     const range = insertion.current;
-    const { value, pos } = insertQuote(text, selected, range?.threadId === threadId && range.text === text ? range : null);
-    insertion.current = { threadId, text: value, selectionStart: pos, selectionEnd: pos };
+    const { value, pos } = insertQuote(text, selected, range?.threadId === draftScope && range.text === text ? range : null);
+    insertion.current = { threadId: draftScope, text: value, selectionStart: pos, selectionEnd: pos };
     setText(value);
     setCaret(pos);
     dismiss(true);
-    pendingCaret.current = {threadId, pos};
+    pendingCaret.current = {threadId: draftScope, pos};
     textarea.current?.focus({ preventScroll: true });
   });
 
@@ -278,7 +280,7 @@ export function Composer({
     highlight(0);
     dismiss(option.key !== 'skills');
     textarea.current?.focus();
-    pendingCaret.current = {threadId, pos};
+    pendingCaret.current = {threadId: draftScope, pos};
   }
 
   const lastEnqueue = useRef<{draft: string; id: string} | undefined>(undefined);
@@ -323,22 +325,24 @@ export function Composer({
     }
     if (command && command.key !== 'plan' && attachments.length) return setErrorText(t('input.attachments'));
     if (command?.key === 'compact' && command.arg) return setErrorText(t('input.noArgs'));
+    if ((command?.key === 'compact' || command?.key === 'goal') && !threadId) return setErrorText(t('core.sendFirst'));
     setNotice('');
     setSending(true);
     setText('');
     setErrorText(null);
     const currentAttachments = attachments;
+    const originScope = draftScope;
     try {
       if (command?.key === 'compact') {
         await rpc('thread/compact/start', {threadId});
-        saveDraft(threadId);
+        saveDraft(originScope);
         setNotice(t('input.requested'));
         return;
       }
       if (command?.key === 'goal') {
         const { goal } = await rpc<{goal?: {objective:string}}>(command.arg ? 'thread/goal/set' : 'thread/goal/get',
           command.arg ? {threadId, origin:'user', objective:command.arg, status:'active'} : {threadId});
-        saveDraft(threadId);
+        saveDraft(originScope);
         setNotice(goal ? t('input.goalNow', { goal: goal.objective }) : t('input.noGoal'));
         return;
       }
@@ -356,7 +360,7 @@ export function Composer({
         enqueueId = lastEnqueue.current.id;
       }
       await onSend(body, files, skills, plan, enqueueId);
-      saveDraft(threadId);
+      saveDraft(originScope);
       lastEnqueue.current = undefined;
       choose([]);
       currentAttachments.forEach(releasePreview);

@@ -5,7 +5,7 @@ function model(model: string, displayName: string, efforts: string[]) {
     supportedReasoningEfforts: efforts.map(reasoningEffort => ({ reasoningEffort })) }
 }
 
-async function openApp(page: Page, long = false, multi = false, branch?: () => string, historyGate?: Promise<void>) {
+async function openApp(page: Page, long = false, multi = false, branch?: () => string, historyGate?: Promise<void>, projects: Array<{name:string;rootPaths:string[]}> = []) {
   const models = [
     { ...model('one', 'Model with a very long display name for mobile screens', ['low','medium','high']), isDefault: true },
     { ...model('two', 'Fast model', ['low','medium','high','xhigh']), additionalSpeedTiers:['fast'], serviceTiers:[{id:'priority',name:'Fast'}] },
@@ -19,6 +19,7 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
   const rateLimits = {limitId:'codex', primary:{windowDurationMins:10080,usedPercent:35,resetsAt},
     secondary:{windowDurationMins:300,usedPercent:18,resetsAt}}
   const turns: unknown[] = []
+  const started: unknown[] = []
   let pinMode = 0, pinReads = 0
   let reads = 0
   const config:Record<string,string>={model:'one',model_reasoning_effort:'high'}
@@ -26,7 +27,7 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
   let socket: WebSocketRoute
   let connections=0, probes=0, silent=false
   await page.addInitScript(() => localStorage.setItem('codex-server.last-thread','test'))
-  await page.route(/^https?:\/\/[^/]+\/api\//, route => route.fulfill({json:{authEnabled:false, configured:false,projects:[],assignments:{}}}))
+  await page.route(/^https?:\/\/[^/]+\/api\//, route => route.fulfill({json:{authEnabled:false, configured:false,projects,assignments:{}}}))
   if (branch) await page.route('**/api/git/branch?*', route => {
     const id = new URL(route.request().url()).searchParams.get('threadId')
     return route.fulfill({json:{branch:id === 'test' ? branch() : ''}})
@@ -67,6 +68,12 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
           if (params.threadId === 'other' && historyGate) await historyGate
           result={thread:params.threadId==='other'?other:thread}; break
         case 'account/rateLimits/read': reads++; result={rateLimits}; break
+        case 'thread/start': {
+          started.push(params)
+          const created = { id: 'created-' + started.length, preview: '', cwd: params.cwd, status: { type: 'idle' }, turns: [], updatedAt: Math.floor(Date.now() / 1000) }
+          result = { thread: created }
+          break
+        }
         case 'turn/start':
           turns.push(params)
           result={turn:{id:String(turns.length),status:'completed',items:[]}}
@@ -79,7 +86,7 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
   const trigger = page.getByTestId('model-picker-trigger')
   const sheet = page.getByTestId('model-picker-sheet')
   await expect(trigger).toBeVisible()
-  return {trigger,sheet,turns,edits, setPinMode:(mode:number)=>{pinMode=mode}, pinReads:()=>pinReads,
+  return {trigger,sheet,turns,started,edits, setPinMode:(mode:number)=>{pinMode=mode}, pinReads:()=>pinReads,
     connections:()=>connections, probes:()=>probes, mute:()=>{silent=true},
     disconnect:()=>socket.close(),
     status:(connected:boolean)=>socket.send(JSON.stringify({kind:'status',status:{connected,epoch:1}})),
@@ -839,4 +846,55 @@ test('desktop model picker anchors above composer with collapsible controls',asy
   await expect(sheet).toContainText('剩余 82%')
   await page.keyboard.press('Escape')
   await expect(sheet).toBeHidden()
+})
+
+test('clicking + shows welcome screen lazily, reload keeps welcome screen, sending creates thread', async ({page})=>{
+  await page.setViewportSize({width:1280,height:800})
+  const {started,turns}=await openApp(page, false, false, undefined, undefined, [{name:'demo',rootPaths:['/demo']}])
+  const header=page.locator('[data-chat-column] > header')
+  await expect(header).toContainText('History')
+
+  const plus=page.locator('button[title="在 /demo 中新建会话"]')
+  await plus.click()
+
+  expect(started).toHaveLength(0)
+  const welcome=page.locator('[data-welcome-screen]')
+  await expect(welcome).toBeVisible()
+  await expect(welcome).toContainText('欢迎回来。您想从哪里继续？')
+  await expect(welcome).toContainText('demo')
+  await expect(header).toContainText('新建会话')
+  expect(await page.evaluate(()=>localStorage.getItem('codex-server.last-thread'))).toBe('test')
+  expect(await page.evaluate(()=>localStorage.getItem('codex-server.draft-cwd'))).toBe('/demo')
+
+  const input=page.locator('[data-composer] textarea')
+  await expect(input).toBeVisible()
+  await expect(input).toBeEnabled()
+
+  // Reloading while on the welcome screen stays on the welcome screen (never falls back to "继续对话"),
+  // even if last-thread is empty or restore is disabled.
+  await page.evaluate(()=>localStorage.removeItem('codex-server.last-thread'))
+  await page.reload()
+  await expect(welcome).toBeVisible()
+  await expect(welcome).toContainText('欢迎回来。您想从哪里继续？')
+  await expect(welcome).toContainText('demo')
+  await expect(page.getByText('继续对话')).toHaveCount(0)
+  expect(started).toHaveLength(0)
+
+  // Selecting an existing thread clears the persisted draft-cwd.
+  await page.locator('[data-thread-id="test"]').first().click()
+  await expect(header).toContainText('History')
+  expect(await page.evaluate(()=>localStorage.getItem('codex-server.draft-cwd'))).toBeNull()
+
+  // Clicking + again and actually sending creates the thread via thread/start then turn/start.
+  await plus.click()
+  await expect(welcome).toBeVisible()
+  await input.fill('Hello from welcome')
+  await page.locator('[data-composer] button[title="发送"]').click()
+  await expect(welcome).toHaveCount(0)
+  expect(started).toHaveLength(1)
+  expect((started[0] as {cwd:string}).cwd).toBe('/demo')
+  expect(turns).toHaveLength(1)
+  expect((turns[0] as {threadId:string}).threadId).toBe('created-1')
+  expect(await page.evaluate(()=>localStorage.getItem('codex-server.last-thread'))).toBe('created-1')
+  expect(await page.evaluate(()=>localStorage.getItem('codex-server.draft-cwd'))).toBeNull()
 })
