@@ -30,6 +30,7 @@ final class Device {
     private final BiometricPrompt biometric;
     private boolean locked, prompting, enabling, started, resumed;
     private AlertDialog settings;
+    private DeviceSheet devices;
     private String target;
     private JavaScriptReplyProxy page;
 
@@ -64,10 +65,22 @@ final class Device {
             }
         });
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            // Keep the saved address book in native UI, outside the remote page.
+            WebViewCompat.addWebMessageListener(web,"CodexHosts",Collections.singleton(origin),
+                (view,message,source,main,reply)->{
+                    if (!main || locked || !origin.equals(NativeAlerts.origin(activity))) return;
+                    String data = message.getData();
+                    if (data != null && data.startsWith("name:") && data.length() <= 260) {
+                        prefs.edit().putString(DeviceSheet.PREFIX + origin, data.substring(5)).apply();
+                    } else if ("open".equals(data)) showDevices();
+                });
             WebViewCompat.addWebMessageListener(web,"CodexDevice",Collections.singleton(origin),
                 (view,message,source,main,reply)->{
                     if (!main) return;
-                    if ("ready".equals(message.getData())) page=reply;
+                    if ("ready".equals(message.getData())) {
+                        page=reply;
+                        if (!prefs.contains(DeviceSheet.PREFIX+origin)) prefs.edit().putString(DeviceSheet.PREFIX+origin,"").apply();
+                    }
                     if (locked || !resumed) return;
                     if ("settings".equals(message.getData())) settings();
                     if ("ready".equals(message.getData())) { deliver(); offerNotifications(); }
@@ -123,6 +136,12 @@ final class Device {
             NativeAlerts.enable(activity,true);
             refresh();
         }
+    }
+
+    void showDevices() {
+        if (locked || !resumed || (devices != null && devices.isShowing())) return;
+        devices = new DeviceSheet(activity, origin);
+        devices.show();
     }
 
     void settings() {
@@ -194,9 +213,11 @@ final class Device {
             locked=true;
             web.setVisibility(WebView.INVISIBLE);
             if (settings!=null) settings.dismiss();
+            if (devices!=null) devices.dismiss();
         }
     }
     void close() {
+        if (devices!=null) devices.dismiss();
         polling.shutdownNow();
         sharing.close();
     }

@@ -37,3 +37,7 @@ Set-Location android
 - 启动时默认每 12 小时最多检查一次 GitHub 稳定版，也可手动检查。只接受更高 versionCode、同包名、同签名、大小及 SHA-256 匹配的 APK。安装需要系统授权与用户确认。
 
 发布前递增 android/app/build.gradle 的 versionCode。手动触发 .github/workflows/android.yml 将 codex-server-android-<versionCode>.apk 附加到已有稳定版。android-release 环境需配置 ANDROID_KEYSTORE_BASE64、ANDROID_STORE_PASSWORD、ANDROID_KEY_ALIAS、ANDROID_KEY_PASSWORD。不要将本机调试密钥用于公开发布。正式签名与本机测试签名不同，首次切换需要卸载旧包，会清空本地数据。
+
+### 设备列表
+
+点击侧栏底部主机名，可切换已连接的服务器或打开「新增设备」。连接失败时也可点「切换设备」。Android 在本机按服务器地址保存设备名，升级前未保存的历史地址需要重新连接。删除仅移除列表记录，不会注销或删除会话。切换地址会重建会话窗口，沿用原有通知策略，需要在新服务器确认通知设置。浏览器按站点保存手动添加的地址，在新标签页打开。

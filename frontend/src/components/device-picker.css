@@ -1,0 +1,58 @@
+.device-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  margin: auto;
+  width: min(100%, 26rem);
+  max-width: 100%;
+  height: min(60dvh, 520px);
+  max-height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  border-radius: 1.4rem 1.4rem 0 0;
+  background: var(--theme-panel);
+  color: var(--theme-fg);
+  border: 1px solid var(--theme-border);
+  padding: 0 0 env(safe-area-inset-bottom);
+}
+.device-sheet > div { display:flex; flex-direction:column; height:100%; }
+.device-sheet .device-list { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+.device-sheet::backdrop { background: #0007; }
+.device-sheet button { display: flex; align-items: center; min-height: 44px; padding: 0 .75rem; border-radius: .75rem; }
+.device-sheet button:hover { background: var(--theme-card); }
+@media (min-width: 1024px) {
+  .device-sheet { inset: 0; border-radius: 1rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .device-sheet[open] { animation: device-enter .2s ease-out; }
+}
+@keyframes device-enter { from { transform: translateY(40px); opacity: 0; } }
+.connection-page[open] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  background: var(--theme-panel);
+  color: var(--theme-fg);
+  font: 16px/1.5 system-ui,sans-serif;
+}
+.connection-page main { width: min(420px,86%); margin: auto; padding: calc(60px + env(safe-area-inset-top)) 0 calc(32px + env(safe-area-inset-bottom)); }
+.connection-page h1 { margin: 16px 0 4px; font-size: 29px; font-weight: 700; letter-spacing: -1px; }
+.connection-page p, .connection-page small { color: var(--theme-muted); font-size: 14px; }
+.connection-page small { display: block; font-size: 13px; }
+.connection-page form { margin: 36px 0 22px; }
+.connection-page label { font-size: 14px; font-weight: 600; }
+.connection-page input, .connection-page button[type=submit] {
+  width: 100%; padding: 13px 14px; border-radius: 14px; margin: 8px 0;
+  background: var(--theme-card); border: 1px solid var(--theme-border);
+}
+.connection-page button[type=submit] { margin-top: 24px; font-weight: 600; background: var(--theme-fg); color: var(--theme-panel); }
+.connection-page .connection-back { position: absolute; left: 12px; top: calc(8px + env(safe-area-inset-top)); padding: 12px; }
+.connection-page [role=alert] { color: #e45454; margin-top: 12px; }

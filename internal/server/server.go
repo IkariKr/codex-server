@@ -141,6 +141,12 @@ func (s *Server) registerRoutes() {
 	for _, op := range []string{"read", "download"} {
 		s.mux.HandleFunc("POST /api/files/"+op, s.requireSameOrigin(s.requireAuth(s.requireJSONContentType(s.handleWorkspaceFile))))
 	}
+	// Only the constant reachability response is readable across origins.
+	s.mux.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]bool{"codexServer": true})
+	})
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/status", s.requireAuth(s.handleStatus))
 	s.mux.HandleFunc("GET /api/auth/status", s.handleAuthStatus)

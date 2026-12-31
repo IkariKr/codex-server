@@ -2,7 +2,9 @@ const server = window.Capacitor.Plugins.Server
 const address = document.querySelector('#address')
 const error = document.querySelector('#error')
 const form = document.querySelector('form')
-server.current().then(({origin}) => { if (!address.value) address.value = origin })
+server.current().then(({origin, adding}) => {
+  if (!adding && !address.value) address.value = origin
+})
 
 async function connect() {
   form.querySelector('button').disabled = true

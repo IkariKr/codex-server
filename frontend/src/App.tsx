@@ -1,3 +1,4 @@
+import { DevicePicker } from './components/DevicePicker';
 import { ConnectionStatus, useConnectionStatus } from './components/ConnectionStatus';
 import { clearDrafts } from './composerDraft';
 import { useReplySpeed } from './useReplySpeed';
@@ -17,7 +18,7 @@ import type { Edit, EditControls } from './components/UserBubble';
 import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
 import { asyncPrompts, formatAnswers } from './asyncPrompts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Folder, LogOut, Menu, Monitor, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings } from 'lucide-react';
+import { Folder, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings } from 'lucide-react';
 import { CodexWSClient, getAuthStatus, logout, UnauthorizedError, type Envelope, type RPCError } from './api/client';
 import { ApprovalModal } from './components/ApprovalModal';
 import { ChatView } from './components/ChatView';
@@ -1271,21 +1272,9 @@ export function App() {
       <RefreshCw className={`h-4 w-4 ${refreshFailed ? 'text-amber-400' : landing === 'loading' ? 'animate-spin' : ''}`} />
     </button>
   );
-  const deviceName = status.deviceName || window.location.hostname;
-  const transport = window.location.protocol === 'https:' ? 'WSS' : 'WS';
   const sidebarFooter = (
     <div className="flex items-center gap-2 text-(--theme-fg)">
-      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-(--theme-card) text-(--theme-accent) lg:size-9">
-        <Monitor size={19} />
-      </span>
-      <div className="min-w-0 flex-1" title={window.location.origin}>
-        <div className="truncate text-sm font-medium" title={deviceName}>{deviceName}</div>
-        <div className="flex items-center gap-1.5 text-xs text-(--theme-muted)">
-          <span className={wsOpen ? 'size-2 rounded-full bg-emerald-400' : 'size-2 rounded-full bg-current'} />
-          <span className="sr-only">{tr(wsOpen ? 'core.online' : 'core.notConnected')}</span>
-          <span className="truncate">{transport} · {window.location.host}</span>
-        </div>
-      </div>
+      <DevicePicker name={status.deviceName} online={wsOpen} />
       <button
         type="button"
         onClick={() => setSettingsOpen(true)}

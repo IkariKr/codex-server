@@ -14,7 +14,7 @@ test('connect, restore and change server at mobile width', async t => {
   await page.addInitScript(() => {
     window.opens = []
     window.Capacitor = {Plugins:{Server:{
-      current:async () => ({origin:localStorage.server || ''}),
+      current:async () => ({origin:localStorage.server || '', adding:location.search === '?add'}),
       open:async ({address}) => {
         window.opens.push(address)
         if (address.includes('/bad')) throw Error('invalid')
@@ -36,4 +36,11 @@ test('connect, restore and change server at mobile width', async t => {
   await page.getByText('invalid').waitFor()
   assert.equal(await page.evaluate(() => localStorage.server),'https://example.com')
   assert.equal(await page.evaluate(() => document.body.scrollWidth),360)
+  await page.goto('https://launcher.invalid/?add')
+  await page.getByRole('heading',{name:'Codex Server'}).waitFor()
+  assert.equal(await page.inputValue('input'),'')
+  assert.equal(await page.evaluate(() => localStorage.server),'https://example.com')
+  await page.fill('input','https://second.example.com')
+  await page.click('button')
+  await page.waitForFunction(() => localStorage.server === 'https://second.example.com')
 })

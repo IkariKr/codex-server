@@ -119,8 +119,10 @@ public class SessionActivity extends AppCompatActivity {
         AlertDialog error = new AlertDialog.Builder(this).setTitle("连接失败").setMessage(origin + "\n" + text)
             .setPositiveButton("重试", (dialog, id) -> { failed = false; web.loadUrl(origin + "/"); })
             .setNegativeButton("设置", null)
+            .setNeutralButton("切换设备", null)
             .setCancelable(false).show();
         error.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> device.settings());
+        error.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> device.showDevices());
     }
 
     @Override protected void onPause() {

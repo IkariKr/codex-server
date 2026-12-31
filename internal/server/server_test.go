@@ -46,6 +46,20 @@ func newTestServer(t *testing.T, noAuth bool, maxUploadMiB int64) (*Server, *aut
 	return srv, authMgr, tmp
 }
 
+func TestDevicePing(t *testing.T) {
+	for _, noAuth := range []bool{false, true} {
+		srv, _, _ := newTestServer(t, noAuth, 1)
+		req := httptest.NewRequest(http.MethodGet, "/api/ping", nil)
+		req.Header.Set("Origin", "https://other.example")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		var data map[string]bool
+		if rec.Code != 200 || rec.Header().Get("Access-Control-Allow-Origin") != "*" || json.Unmarshal(rec.Body.Bytes(), &data) != nil || len(data) != 1 || !data["codexServer"] {
+			t.Fatalf("unexpected device ping: %v %s", rec.Header(), rec.Body.String())
+		}
+	}
+}
+
 func TestAuthGuardAndCSRF(t *testing.T) {
 	srv, _, _ := newTestServer(t, false, 1)
 	h := srv.Handler()
