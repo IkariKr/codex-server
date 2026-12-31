@@ -1100,37 +1100,38 @@ export function App() {
     return <LoginScreen onSuccess={() => setAuthState('ready')} />;
   }
 
-  const sidebarActions = (
-    <div className="flex items-center gap-1">
-      <button
-        type="button"
-        onClick={() => {
-          refreshBranch(n => n + 1);
-          if (clientRef.current) void loadThreadsAndModels(clientRef.current, true);
-        }}
-        title={tr(refreshFailed ? 'core.retryLoad' : 'core.refresh')}
-        disabled={!effectiveConnected}
-        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-      >
-        <RefreshCw className={`h-4 w-4 ${refreshFailed ? 'text-amber-400' : landing === 'loading' ? 'animate-spin' : ''}`} />
-      </button>
-      <button
-        type="button"
-        onClick={() => setSettingsOpen(true)}
-        aria-label={tr('core.settings')}
-        title={tr('core.settings')}
-        className="rounded-lg p-1.5 text-slate-400 hover:text-slate-100"
-      >
-        <Settings className="h-4 w-4" />
-      </button>
-    </div>
+  const refreshButton = (
+    <button
+      type="button"
+      onClick={() => {
+        refreshBranch(n => n + 1);
+        if (clientRef.current) void loadThreadsAndModels(clientRef.current, true);
+      }}
+      title={tr(refreshFailed ? 'core.retryLoad' : 'core.refresh')}
+      disabled={!effectiveConnected}
+      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+    >
+      <RefreshCw className={`h-4 w-4 ${refreshFailed ? 'text-amber-400' : landing === 'loading' ? 'animate-spin' : ''}`} />
+    </button>
+  );
+  const settingsButton = (
+    <button
+      type="button"
+      onClick={() => setSettingsOpen(true)}
+      aria-label={tr('core.settings')}
+      title={tr('core.settings')}
+      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 lg:flex lg:min-h-8 lg:w-full lg:items-center lg:gap-2 lg:px-2 lg:text-[0.8125rem] lg:text-(--theme-fg) lg:hover:bg-(--theme-card)"
+    >
+      <Settings size={16} />
+      {connection.wide && tr('core.settings')}
+    </button>
   );
   const toggleLabel = tr(sidebarHidden ? 'core.openSidebar' : 'core.closeSidebar');
 
   return (
     <div data-workspace className="relative flex h-full w-full overflow-hidden bg-(--theme-panel) text-slate-100 lg:[--bar-height:40px] lg:pt-(--bar-height)">
       {settingsOpen && <SettingsSheet cwd={activeThread?.cwd} threadId={activeThreadId ?? undefined} client={clientRef.current} models={models} usage={modelUsage} selection={selection} close={()=>setSettingsOpen(false)} />}
-      <Sidebar hidden={sidebarHidden} actions={connection.wide ? null : sidebarActions} models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
+      <Sidebar hidden={sidebarHidden} mobileRefresh={connection.wide ? null : refreshButton} settings={settingsButton} models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
         onOpenSidebar={() => { if (connection.wide) toggleDesktopSidebar(false); else setSidebarOpen(true); }}
         pins={pins} connection={connection.inSidebar && !connection.wide ? indicator : null} receipts={receipts}
         catalog={catalog}
@@ -1205,7 +1206,7 @@ export function App() {
 
           <div className="flex shrink-0 items-center gap-2">
 
-            {connection.wide && sidebarActions}
+            {connection.wide && refreshButton}
             {activeThread && <ThreadMenu key={activeThread.id} thread={activeThread} turns={activeTurns}
               archived={archivedThreads.some(t => t.id === activeThread.id)}
               pinned={pins.includes(activeThread.id)} unread={!!receipts[activeThread.id]?.firstUnread}

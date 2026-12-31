@@ -23,7 +23,8 @@ function preferences(): { added: string[]; hidden: string[] } {
 interface Props {
   taskEpoch?: number | null;
   models?: ModelInfo[];
-  actions: React.ReactNode;
+  mobileRefresh: React.ReactNode;
+  settings: React.ReactNode;
   catalog: Catalog | null;
   pageError: boolean;
   threads: ThreadSummary[];
@@ -156,7 +157,7 @@ function ThreadRow({ item: t, other, pins, receipts, activeThreadId, waitingUser
 }
 
 export function Sidebar({
-  actions,
+  mobileRefresh, settings,
   models, catalog, pageError, taskEpoch,
   threads,
   pins, connection, hidden, receipts, archivedThreads,
@@ -334,12 +335,12 @@ export function Sidebar({
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {actions && <div className="flex items-center justify-between border-b border-slate-800/80 px-3.5 py-3">
+        {mobileRefresh && <div className="flex items-center justify-between border-b border-slate-800/80 px-3.5 py-3">
           <div className="flex min-w-0 items-center gap-2">
             {connection}
             <span className="truncate text-sm font-semibold tracking-tight text-slate-100">Codex Server</span>
           </div>
-          {actions}
+          <div className="flex items-center gap-1">{mobileRefresh}{settings}</div>
         </div>}
 
         <div className="space-y-2 border-b border-slate-800/60 px-3 py-2.5 lg:space-y-1 lg:py-2">
@@ -409,6 +410,7 @@ export function Sidebar({
           {more && (pageError ? <button className="w-full py-2 text-xs text-sky-400" onClick={()=>onLoadMore?.(showArchived)}>{tr('core.more')}</button>
             : <p className="py-2 text-center text-xs text-slate-500">{tr('core.syncing')}</p>)}
         </div>
+        {!mobileRefresh && <div className="shrink-0 px-2 pb-2 pt-1">{settings}</div>}
         <SidebarResize />
       </aside>
 
