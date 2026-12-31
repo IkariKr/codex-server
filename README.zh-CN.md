@@ -32,6 +32,8 @@ Codex Server 是单个 Go 二进制程序，直接连接官方 `codex app-server
 
 Windows 上的 [dot](docs/dot-preview.md) 支持收发附件、查看活动和接管云端浏览器。手机浏览器还可以将网页添加到主屏幕。
 
+Android 用户也可以[构建和安装 Capacitor 客户端](mobile/README.md)，连接已有的 Codex Server。
+
 ---
 
 ## 快速开始

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Codex Server</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <img src="icon.svg" width="60" height="60" alt="">
+  <h1>Codex Server</h1>
+  <p>连接运行 Codex Server 的电脑，继续你的对话。</p>
+  <form>
+    <label for="address">服务器地址</label>
+    <input id="address" type="url" required placeholder="https://codex.example.com" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <small>也可以使用局域网地址，例如 http://192.168.1.10:8790</small>
+    <p id="error" role="alert"></p>
+    <button>连接</button>
+  </form>
+  <aside>HTTP 连接未加密，请仅在可信网络使用。在对话首页按系统返回键可更换地址。</aside>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

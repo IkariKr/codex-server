@@ -1,0 +1,6 @@
+{
+  "appId": "com.ikarikr.codexserver",
+  "appName": "Codex Server",
+  "webDir": "www",
+  "server": { "hostname": "launcher.invalid" }
+}
