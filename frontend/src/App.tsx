@@ -17,7 +17,7 @@ import type { Edit, EditControls } from './components/UserBubble';
 import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
 import { asyncPrompts, formatAnswers } from './asyncPrompts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LogOut, Menu, PanelLeftOpen, Search } from 'lucide-react';
+import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings } from 'lucide-react';
 import { CodexWSClient, getAuthStatus, logout, UnauthorizedError, type Envelope, type RPCError } from './api/client';
 import { ApprovalModal } from './components/ApprovalModal';
 import { ChatView } from './components/ChatView';
@@ -1100,13 +1100,39 @@ export function App() {
     return <LoginScreen onSuccess={() => setAuthState('ready')} />;
   }
 
+  const sidebarActions = (
+    <div className="flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => {
+          refreshBranch(n => n + 1);
+          if (clientRef.current) void loadThreadsAndModels(clientRef.current, true);
+        }}
+        title={tr(refreshFailed ? 'core.retryLoad' : 'core.refresh')}
+        disabled={!effectiveConnected}
+        className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+      >
+        <RefreshCw className={`h-4 w-4 ${refreshFailed ? 'text-amber-400' : landing === 'loading' ? 'animate-spin' : ''}`} />
+      </button>
+      <button
+        type="button"
+        onClick={() => setSettingsOpen(true)}
+        aria-label={tr('core.settings')}
+        title={tr('core.settings')}
+        className="rounded-lg p-1.5 text-slate-400 hover:text-slate-100"
+      >
+        <Settings className="h-4 w-4" />
+      </button>
+    </div>
+  );
+  const toggleLabel = tr(sidebarHidden ? 'core.openSidebar' : 'core.closeSidebar');
+
   return (
-    <div className="flex h-full w-full overflow-hidden bg-[#0b0f17] text-slate-100">
+    <div data-workspace className="relative flex h-full w-full overflow-hidden bg-(--theme-panel) text-slate-100 lg:[--bar-height:40px] lg:pt-(--bar-height)">
       {settingsOpen && <SettingsSheet cwd={activeThread?.cwd} threadId={activeThreadId ?? undefined} client={clientRef.current} models={models} usage={modelUsage} selection={selection} close={()=>setSettingsOpen(false)} />}
-      <Sidebar hidden={sidebarHidden} collapse={() => toggleDesktopSidebar(true)} models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
-        onSettings={()=>setSettingsOpen(true)}
+      <Sidebar hidden={sidebarHidden} actions={connection.wide ? null : sidebarActions} models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
         onOpenSidebar={() => { if (connection.wide) toggleDesktopSidebar(false); else setSidebarOpen(true); }}
-        pins={pins} connection={connection.inSidebar && !sidebarHidden ? indicator : null} receipts={receipts}
+        pins={pins} connection={connection.inSidebar && !connection.wide ? indicator : null} receipts={receipts}
         catalog={catalog}
         pageError={pageError}
         newPathModal={newPathModal}
@@ -1115,16 +1141,12 @@ export function App() {
         archivedThreads={archivedThreads}
         activeThreadId={activeThreadId}
         open={sidebarOpen}
-        loading={loadingList} initialLoading={landing === 'loading'} refreshFailed={refreshFailed && effectiveConnected}
+        loading={loadingList} initialLoading={landing === 'loading'}
         hasMoreThreads={Boolean(threadsCursor)}
         hasMoreArchived={Boolean(archivedCursor)}
         waitingUserInputThreadIds={waitingUserInputThreadIds}
         waitingApprovalThreadIds={waitingApprovalThreadIds}
         onClose={() => setSidebarOpen(false)}
-        onRefresh={() => {
-          refreshBranch(n => n + 1);
-          if (clientRef.current) void loadThreadsAndModels(clientRef.current, true);
-        }}
         onLoadMore={(arch) => void handleLoadMore(arch)}
         onSelectThread={(id) => void handleSelectThread(id)}
         onNewThread={(cwd) => void handleNewThread(cwd)}
@@ -1132,9 +1154,9 @@ export function App() {
         onForkThread={(id) => void handleForkThread(id)}
       />
 
-      <div data-chat-column className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-slate-800/80 bg-[#0d131f]/90 px-3 py-2.5 sm:px-5">
-          <div className="flex min-w-0 items-center gap-2.5">
+      <div data-chat-column className="flex min-w-0 flex-1 flex-col bg-[#0b0f17] lg:rounded-tl-xl">
+        <header className="flex items-center justify-between border-b border-slate-800/80 bg-[#0d131f]/90 px-3 py-2.5 sm:px-5 lg:absolute lg:inset-x-0 lg:top-0 lg:h-(--bar-height) lg:border-b-0 lg:bg-(--theme-panel) lg:py-0 lg:pl-0 lg:pr-3">
+          <div className="flex min-w-0 items-center gap-2.5 lg:gap-3">
             <button
               type="button"
               aria-label={tr('core.openSidebar')}
@@ -1151,13 +1173,13 @@ export function App() {
                 </span>
               )}
             </button>
-            {sidebarHidden && <div className="flex shrink-0 items-center gap-2 border-r border-(--theme-border) pr-3">
+            {connection.wide && <div className={`flex shrink-0 items-center gap-2 pl-4 ${sidebarHidden ? '' : 'w-(--sidebar-width)'}`}>
               {indicator}
               <span className="text-sm font-semibold tracking-tight">Codex Server</span>
-              <button type="button" aria-label={tr('core.openSidebar')} title={tr('core.openSidebar')}
-                aria-expanded={false} aria-controls="thread-sidebar" onClick={() => toggleDesktopSidebar(false)}
+              <button type="button" aria-label={toggleLabel} title={toggleLabel}
+                aria-expanded={!sidebarHidden} aria-controls="thread-sidebar" onClick={() => toggleDesktopSidebar(!sidebarHidden)}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100">
-                <PanelLeftOpen size={16}/>
+                {sidebarHidden ? <PanelLeftOpen size={16}/> : <PanelLeftClose size={16}/>}
               </button>
               <button type="button" aria-label={tr('core.search')} title={tr('core.search')}
                 onClick={() => toggleDesktopSidebar(false, true)}
@@ -1167,12 +1189,13 @@ export function App() {
             </div>}
             {!connection.inSidebar && indicator}
             <div className="min-w-0">
-              <div className="truncate text-sm font-medium text-slate-100">
+              <div data-thread-title title={activeThread?.cwd} className="truncate text-sm font-medium text-slate-100">
+                {connection.wide && activeThread?.cwd && <>{folderLabel(activeThread.cwd)}<span className="mx-2 text-slate-400">/</span></>}
                 {activeThread
                   ? (activeThread.name || activeThread.preview || tr('core.chat')).replace(/\s+/g, ' ').trim()
-                  : sidebarHidden ? null : 'Codex Server'}
+                  : connection.wide ? null : 'Codex Server'}
               </div>
-              {activeThread && (
+              {!connection.wide && activeThread && (
                 <div className="truncate font-mono text-[11px] text-slate-400">
                   {folderLabel(activeThread.cwd)} · {activeThread.cwd}
                 </div>
@@ -1182,6 +1205,7 @@ export function App() {
 
           <div className="flex shrink-0 items-center gap-2">
 
+            {connection.wide && sidebarActions}
             {activeThread && <ThreadMenu key={activeThread.id} thread={activeThread} turns={activeTurns}
               archived={archivedThreads.some(t => t.id === activeThread.id)}
               pinned={pins.includes(activeThread.id)} unread={!!receipts[activeThread.id]?.firstUnread}

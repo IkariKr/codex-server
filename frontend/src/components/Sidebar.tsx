@@ -7,7 +7,7 @@ import { useProjectOrder } from '../useProjectOrder';
 import { projectGroups, otherThreads, pathKey, type Catalog } from '../threadList';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { preferences as devicePrefs } from '../preferences';
-import { PanelLeftClose, Pin, Settings, Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { Pin, Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, Search, X } from 'lucide-react';
 import type { ThreadSummary, ModelInfo } from '../types';
 import { folderLabel, formatRelativeTime } from '../utils/markdown';
 
@@ -23,14 +23,13 @@ function preferences(): { added: string[]; hidden: string[] } {
 interface Props {
   taskEpoch?: number | null;
   models?: ModelInfo[];
-  onSettings: () => void;
+  actions: React.ReactNode;
   catalog: Catalog | null;
   pageError: boolean;
   threads: ThreadSummary[];
   pins: string[];
   connection: React.ReactNode;
   hidden: boolean;
-  collapse: () => void;
   receipts: Record<string, {firstUnread: unknown}>;
   archivedThreads: ThreadSummary[];
   activeThreadId: string | null;
@@ -39,14 +38,12 @@ interface Props {
   open: boolean;
   loading: boolean;
   initialLoading: boolean;
-  refreshFailed: boolean;
   hasMoreThreads?: boolean;
   hasMoreArchived?: boolean;
   waitingUserInputThreadIds?: Set<string>;
   waitingApprovalThreadIds?: Set<string>;
   onOpenSidebar: () => void;
   onClose: () => void;
-  onRefresh: () => void;
   onLoadMore?: (archived: boolean) => void;
   onSelectThread: (threadId: string) => void;
   onNewThread: (cwd: string) => void;
@@ -159,19 +156,18 @@ function ThreadRow({ item: t, other, pins, receipts, activeThreadId, waitingUser
 }
 
 export function Sidebar({
-  onSettings,
+  actions,
   models, catalog, pageError, taskEpoch,
   threads,
-  pins, connection, hidden, collapse, receipts, archivedThreads,
+  pins, connection, hidden, receipts, archivedThreads,
   activeThreadId,
   newPathModal, setNewPathModal, open,
-  loading, initialLoading, refreshFailed,
+  loading, initialLoading,
   hasMoreThreads,
   hasMoreArchived,
   waitingUserInputThreadIds,
   waitingApprovalThreadIds,
   onOpenSidebar, onClose: closeSidebar,
-  onRefresh,
   onLoadMore,
   onSelectThread,
   onNewThread,
@@ -334,41 +330,17 @@ export function Sidebar({
         />
       )}
       <aside id="thread-sidebar"
-        className={`fixed inset-y-0 left-0 z-40 ${hidden ? 'hidden' : 'flex'} w-[84vw] max-w-80 flex-col border-r border-slate-800/90 bg-[#0d131f] transition-transform duration-200 lg:relative lg:z-auto lg:w-(--sidebar-width) lg:max-w-none lg:shrink-0 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 ${hidden ? 'hidden' : 'flex'} w-[84vw] max-w-80 flex-col border-r border-slate-800/90 bg-[#0d131f] transition-transform duration-200 lg:relative lg:z-10 lg:border-r-0 lg:w-(--sidebar-width) lg:max-w-none lg:shrink-0 lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex items-center justify-between border-b border-slate-800/80 px-3.5 py-3">
+        {actions && <div className="flex items-center justify-between border-b border-slate-800/80 px-3.5 py-3">
           <div className="flex min-w-0 items-center gap-2">
             {connection}
             <span className="truncate text-sm font-semibold tracking-tight text-slate-100">Codex Server</span>
           </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onRefresh}
-              title={tr(refreshFailed ? 'core.retryLoad' : 'core.refresh')}
-              disabled={taskEpoch == null}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-            >
-              <RefreshCw className={`h-4 w-4 ${refreshFailed ? 'text-amber-400' : initialLoading ? 'animate-spin' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={onSettings}
-              aria-label={tr('core.settings')}
-              title={tr('core.settings')}
-              className="rounded-lg p-1.5 text-slate-400 hover:text-slate-100"
-            >
-              <Settings className="h-4 w-4" />
-            </button>
-            <button type="button" className="hidden rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 lg:inline-flex"
-              onClick={collapse} aria-label={tr('core.closeSidebar')} title={tr('core.closeSidebar')}
-              aria-expanded={true} aria-controls="thread-sidebar">
-              <PanelLeftClose size={16}/>
-            </button>
-          </div>
-        </div>
+          {actions}
+        </div>}
 
         <div className="space-y-2 border-b border-slate-800/60 px-3 py-2.5 lg:space-y-1 lg:py-2">
           <DotEntry onOpenSidebar={resume => {

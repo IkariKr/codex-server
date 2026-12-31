@@ -24,7 +24,7 @@ export function SidebarResize() {
     return () => window.removeEventListener('resize', resize);
   }, []);
   useLayoutEffect(() => {
-    handle.current?.parentElement?.style.setProperty('--sidebar-width', width + 'px');
+    handle.current?.closest<HTMLElement>('[data-workspace]')?.style.setProperty('--sidebar-width', width + 'px');
   }, [width]);
 
   function update(value: number, save = true) {
