@@ -333,3 +333,50 @@ for (const preset of ['codex', 'oled', 'graphite', 'midnight', 'paper', 'snow'])
     await expect(prose.locator('blockquote')).toHaveCSS('color', light ? 'rgb(82, 82, 91)' : 'rgb(161, 161, 170)')
   })
 }
+
+test.describe('desktop Markdown table', () => {
+  test.use({ hasTouch: false, viewport: { width: 1280, height: 800 } })
+  test('has rounded corners and copies as Markdown on hover', async ({ page }) => {
+    await page.addInitScript(() => {
+      const writes: string[] = []
+      ;(window as unknown as { __copiedTables?: string[] }).__copiedTables = writes
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text: string) => { writes.push(text) } },
+      })
+    })
+    const md = [
+      '| Agent | 负责内容 | 主要文件 |',
+      '| :--- | :---: | ---: |',
+      '| Agent A | 04、05 定时任务 | `ScheduledTasks.tsx` |',
+      '| Agent B | 06 侧栏会话操作 | `Sidebar.tsx` |',
+    ].join('\n')
+    await openSideChat(page, 'readOnly', md)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    const wrap = page.locator('.prose-codex .md-table-wrap').first()
+    await expect(wrap).toBeVisible()
+    await expect(wrap).toHaveCSS('border-top-left-radius', '10px')
+    await expect(wrap).toHaveCSS('border-top-right-radius', '10px')
+    await expect(wrap).toHaveCSS('border-bottom-left-radius', '10px')
+    await expect(wrap).toHaveCSS('border-bottom-right-radius', '10px')
+    const copyBtn = wrap.locator('> .md-table-copy')
+    await expect(copyBtn).toHaveCSS('opacity', '0')
+    await wrap.hover()
+    await expect(copyBtn).toHaveCSS('opacity', '1')
+    const wrapBox = (await wrap.boundingBox())!
+    const btnBox = (await copyBtn.boundingBox())!
+    expect(btnBox.x + btnBox.width).toBeLessThanOrEqual(wrapBox.x + wrapBox.width)
+    expect(btnBox.x).toBeGreaterThan(wrapBox.x + wrapBox.width - 48)
+    expect(btnBox.y).toBeLessThan(wrapBox.y + 20)
+    await copyBtn.click()
+    await expect(copyBtn).toHaveAttribute('data-copied', 'true')
+    const copied = await page.evaluate(() => (window as unknown as { __copiedTables?: string[] }).__copiedTables ?? [])
+    expect(copied).toEqual([[
+      '| Agent | 负责内容 | 主要文件 |',
+      '| :--- | :---: | ---: |',
+      '| Agent A | 04、05 定时任务 | `ScheduledTasks.tsx` |',
+      '| Agent B | 06 侧栏会话操作 | `Sidebar.tsx` |',
+    ].join('\n')])
+  })
+})

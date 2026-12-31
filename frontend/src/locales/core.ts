@@ -104,6 +104,7 @@ export default {
   'core.expandCode': ['展开全部代码','展開全部程式碼','Show all code'],
   'core.collapseCode': ['收起代码','收合程式碼','Collapse code'],
   'core.copyCode': ['复制代码','複製程式碼','Copy code'],
+  'core.copyTable': ['复制为 Markdown','複製為 Markdown','Copy as Markdown'],
   'core.wrapCode': ['自动换行','自動換行','Wrap lines'],
   'core.code': ['代码','程式碼','Code'],
   'core.copy': ["复制", "複製", "Copy"],

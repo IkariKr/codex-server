@@ -1,7 +1,7 @@
 import { t } from '../i18n.ts';
 import DOMPurify from 'dompurify';
-import { codeBlock } from './codeBlock';
-import { Marked } from 'marked';
+import { codeBlock, tableToMarkdown, wrapTableHtml } from './codeBlock';
+import { Marked, Renderer } from 'marked';
 import { parseFileLink } from './files';
 
 function createParser() {
@@ -19,6 +19,9 @@ function createParser() {
     },
     renderer: {
       code: codeBlock,
+      table(token) {
+        return wrapTableHtml(Renderer.prototype.table.call(this, token), tableToMarkdown(token));
+      },
       link(token) {
         if (!token.href.startsWith('#') && !parseFileLink(token.href)) return false;
         return '<a href="#local-file=' + encodeURIComponent(token.href.replace(/[\uD800-\uDFFF]/gu, '\uFFFD')) + '">' +

@@ -8,6 +8,51 @@ import { copyText } from './clipboard'
 hljs.registerLanguage('powershell', powershell)
 const candidates = ['javascript','python','json','bash','sql','xml','css','go','java','yaml']
 const icon = (path: string) => '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>'
+const copyIconPath = 'M9 9h12v12H9zM15 5V3H3v12h2'
+const checkIconPath = 'M20 6 9 17l-5-5'
+
+function escapeAttr(value: string) {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('\n', '&#10;')
+    .replaceAll('\r', '')
+}
+
+function escapeTableCell(text: string) {
+  return (text || '')
+    .trim()
+    .replace(/\r?\n/g, '<br>')
+    .replace(/\\\|/g, '\u0000')
+    .replace(/\|/g, '\\|')
+    .replace(/\u0000/g, '\\|')
+}
+
+export function tableToMarkdown(token: Tokens.Table): string {
+  const cols = token.header.length
+  const head = '| ' + token.header.map(cell => escapeTableCell(cell.text)).join(' | ') + ' |'
+  const sep = '| ' + Array.from({ length: cols }, (_, i) => {
+    const align = token.align[i]
+    if (align === 'left') return ':---'
+    if (align === 'center') return ':---:'
+    if (align === 'right') return '---:'
+    return '---'
+  }).join(' | ') + ' |'
+  const body = token.rows.map(row =>
+    '| ' + Array.from({ length: cols }, (_, i) => escapeTableCell(row[i]?.text ?? '')).join(' | ') + ' |',
+  )
+  return [head, sep, ...body].join('\n')
+}
+
+export function wrapTableHtml(tableHtml: string, markdown: string): string {
+  const label = t('core.copyTable')
+  return '<div class="md-table-wrap">' +
+    '<button type="button" class="md-table-copy" data-md="' + escapeAttr(markdown) + '" title="' + escapeAttr(label) + '" aria-label="' + escapeAttr(label) + '">' +
+    icon(copyIconPath) + '</button>' +
+    '<div class="md-table-scroll">' + tableHtml + '</div></div>\n'
+}
 
 export function codeBlock({text, lang}: Tokens.Code) {
   const tag = lang?.trim().split(/\s+/)[0]?.toLowerCase() || ''
@@ -41,6 +86,32 @@ export function codeBlock({text, lang}: Tokens.Code) {
 
 export async function handleCodeAction(event: MouseEvent) {
   if (!(event.target instanceof Element)) return
+  const tableBtn = event.target.closest<HTMLButtonElement>('.prose-codex .md-table-wrap > .md-table-copy')
+  if (tableBtn) {
+    if (tableBtn.disabled) return
+    const md = tableBtn.getAttribute('data-md') ?? ''
+    if (!md) return
+    tableBtn.disabled = true
+    const original = t('core.copyTable')
+    try {
+      await copyText(md)
+      tableBtn.dataset.copied = 'true'
+      tableBtn.innerHTML = icon(checkIconPath)
+      tableBtn.title = t('core.copied')
+      tableBtn.setAttribute('aria-label', t('core.copied'))
+    } catch {
+      tableBtn.title = t('files.copyFailed')
+      tableBtn.setAttribute('aria-label', t('files.copyFailed'))
+    }
+    setTimeout(() => {
+      tableBtn.disabled = false
+      delete tableBtn.dataset.copied
+      tableBtn.innerHTML = icon(copyIconPath)
+      tableBtn.title = original
+      tableBtn.setAttribute('aria-label', original)
+    }, 1500)
+    return
+  }
   const button = event.target.closest<HTMLButtonElement>('.prose-codex .md-snippet > .md-tools > button')
   const block = button?.closest('.md-snippet')
   const code = block?.querySelector(':scope > pre > code, :scope > .md-preview > pre > code')
