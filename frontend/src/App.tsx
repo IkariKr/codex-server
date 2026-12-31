@@ -740,6 +740,22 @@ export function App() {
     }
   };
 
+  useEffect(() => {
+    const port = (window as Window & {CodexDevice?: {
+      postMessage: (message:string) => void
+      onmessage: ((event:MessageEvent<string>) => void) | null
+    }}).CodexDevice;
+    if (!port || authState !== 'ready' || landing !== 'ready') return;
+    port.onmessage = ({data}) => {
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(data)) return;
+      setSidebarOpen(false);
+      if (data === 'dot') dot.setOpen(true);
+      else void handleSelectThread(data);
+    };
+    port.postMessage('ready');
+    return () => { port.onmessage = null; };
+  }, [authState, landing, activeThreadId]);
+
   const handleNewThread = (cwd: string) => {
     startup.current = false;
     setLanding('ready');

@@ -4,11 +4,11 @@ const error = document.querySelector('#error')
 const form = document.querySelector('form')
 address.value = localStorage.getItem('server') || ''
 
-async function connect() {
+async function connect(settings = false) {
   form.querySelector('button').disabled = true
   error.textContent = ''
   try {
-    const result = await server.open({ address: address.value.trim() })
+    const result = await server.open({ settings, address: address.value.trim() })
     address.value = result.origin
     localStorage.setItem('server', result.origin)
   } catch (reason) {
@@ -22,3 +22,7 @@ form.addEventListener('submit', event => {
   connect()
 })
 if (address.value) server.shouldResume().then(({resume}) => { if (resume) connect() })
+
+document.querySelector('#settings').addEventListener('click', () => {
+  if (form.reportValidity()) connect(true)
+})

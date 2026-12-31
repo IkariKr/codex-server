@@ -401,6 +401,7 @@ func (s *Server) runDot() {
 					if n := len(view.Messages); n > 0 {
 						latest := view.Messages[n-1]
 						if seenLive && latest.Role == "dot" && (priorDot.Role != "dot" || latest.Time != priorDot.Time || (!strings.HasPrefix(latest.Text, priorDot.Text) && !strings.HasPrefix(priorDot.Text, latest.Text))) {
+							s.push.native.addDot(latest.Text)
 							s.push.notify("dot")
 						}
 						priorDot = latest

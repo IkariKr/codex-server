@@ -1,3 +1,4 @@
+import { hasAndroidFiles, exportAndroidFile } from '../androidShare';
 import { t } from '../i18n.ts';
 import {
   useEffect,
@@ -17,6 +18,7 @@ import {
   List,
   Copy,
   Download,
+  Share2,
   Files,
   FileText,
   Search,
@@ -499,6 +501,14 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
           <Download />
           {t('files.download')}
         </button>
+        {hasAndroidFiles && <button
+          type="button"
+          role={role}
+          onClick={() => perform(async () => exportAndroidFile('share', threadId, current, doc.name), '', true)}
+        >
+          <Share2 />
+          {t('files.share')}
+        </button>}
         <button
           type="button"
           role={role}

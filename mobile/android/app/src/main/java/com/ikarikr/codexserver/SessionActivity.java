@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat;
 
 // Remote UI runs without Capacitor's JavaScript bridge, on its own server origin.
 public class SessionActivity extends AppCompatActivity {
+    private Device device;
     private WebView web;
     private String origin;
     private boolean failed;
@@ -99,7 +100,17 @@ public class SessionActivity extends AppCompatActivity {
                 else finish();
             }
         });
-        web.loadUrl(origin + "/");
+        device = new Device(this,web,origin);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (origin.equals(intent.getStringExtra("origin"))) setIntent(intent);
+    }
+
+    @Override protected void onStop() {
+        device.stop();
+        super.onStop();
     }
 
     private void showError(String text) {
@@ -113,6 +124,7 @@ public class SessionActivity extends AppCompatActivity {
 
     @Override protected void onPause() {
         web.onPause();
+        device.pause();
         CookieManager.getInstance().flush();
         super.onPause();
     }
@@ -120,6 +132,7 @@ public class SessionActivity extends AppCompatActivity {
     @Override protected void onResume() {
         super.onResume();
         web.onResume();
+        device.resume();
     }
 
     @Override protected void onDestroy() {
@@ -128,5 +141,6 @@ public class SessionActivity extends AppCompatActivity {
         ((FrameLayout) web.getParent()).removeView(web);
         web.destroy();
         super.onDestroy();
+        device.close();
     }
 }

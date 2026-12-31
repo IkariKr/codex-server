@@ -36,6 +36,7 @@ type pushState struct {
 	Devices         map[string]pushDevice
 }
 type pushService struct {
+	native nativeFeed
 	mu     sync.Mutex
 	file   string
 	state  pushState
@@ -45,6 +46,7 @@ type pushService struct {
 
 func (s *Server) registerPush() {
 	p := &s.push
+	s.mux.HandleFunc("GET /api/native/events", s.requireSameOrigin(s.requireAuth(p.native.read)))
 	p.events = make(chan string, 64)
 	p.client = pushClient
 	p.file = filepath.Join(s.cfg.DataDir, "webpush.json")
@@ -70,6 +72,9 @@ func (s *Server) registerPush() {
 						return
 					}
 					if kind := pushKind(env); kind != "" {
+						var target struct{ ThreadID string }
+						_ = json.Unmarshal(env.Params, &target)
+						p.native.add(kind, target.ThreadID)
 						p.notify(kind)
 					}
 				}

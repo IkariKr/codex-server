@@ -898,3 +898,25 @@ test('clicking + shows welcome screen lazily, reload keeps welcome screen, sendi
   expect(await page.evaluate(()=>localStorage.getItem('codex-server.last-thread'))).toBe('created-1')
   expect(await page.evaluate(()=>localStorage.getItem('codex-server.draft-cwd'))).toBeNull()
 })
+
+test('Android notification selects the target and shared text stays in draft', async ({page}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      CodexDevice:{postMessage(){}},
+      CodexFiles:{postMessage(){}},
+    })
+  })
+  const {turns} = await openApp(page,false,true)
+  await page.waitForFunction(()=>typeof (window as any).CodexDevice.onmessage === 'function')
+  await page.evaluate(()=>(window as any).CodexDevice.onmessage({data:'other'}))
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('codex-server.last-thread'))).toBe('other')
+  const input = page.locator('textarea:visible').first()
+  await input.fill('保留草稿')
+  await page.evaluate(()=>{
+    const port = (window as any).CodexFiles
+    for (const message of [{type:'start'},{type:'end',text:'来自系统分享'}])
+      port.onmessage({data:JSON.stringify(message)})
+  })
+  await expect(input).toHaveValue('保留草稿\n来自系统分享')
+  expect(turns).toEqual([])
+})

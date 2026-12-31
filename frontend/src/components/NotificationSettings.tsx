@@ -110,6 +110,10 @@ export function NotificationSettings() {
     }
   }
 
+  const native = (window as Window & { CodexDevice?: {postMessage: (s:string) => void} }).CodexDevice
+  if (native) return <button className="pref-row" onClick={() => native.postMessage('settings')}>
+    {l('Android 通知、应用锁与更新 ›','Android 通知、應用鎖與更新 ›','Android notifications, app lock and updates ›')}
+  </button>
   if (!supported)
     return (
       <p className="text-sm text-slate-400">

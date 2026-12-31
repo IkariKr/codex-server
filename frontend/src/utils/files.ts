@@ -1,3 +1,4 @@
+import { hasAndroidFiles, exportAndroidFile } from '../androidShare.ts';
 import { t } from '../i18n.ts';
 import type { MouseEvent } from 'react';
 
@@ -64,6 +65,7 @@ export async function downloadFile(threadId: string, path: string) {
   return (await request('download', threadId, { path })).blob();
 }
 export async function saveFile(threadId: string, path: string, name: string) {
+  if (hasAndroidFiles) return exportAndroidFile('save', threadId, path, name);
   const link = document.createElement('a');
   link.href = URL.createObjectURL(await downloadFile(threadId, path));
   link.download = name;

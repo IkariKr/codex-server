@@ -1,3 +1,4 @@
+import { receiveAndroidFiles } from '../androidShare';
 import { QuoteInk, insertQuote } from './QuoteInk';
 import type { QuoteAction } from './SelectionActions';
 import { BranchLabel } from './BranchLabel';
@@ -438,6 +439,17 @@ export function Composer({
     setAttachments(list => [...list, ...batch]);
     if (fileInputRef.current) fileInputRef.current.value = '';
     void uploadBatch(batch);
+  useEffect(() => {
+    if (inputDisabled || sending) return;
+    return receiveAndroidFiles((incoming, files) => {
+      if (incoming) {
+        setText(previous => previous ? previous + '\n' + incoming : incoming);
+        dismiss(true);
+      }
+      if (files.length) handleFileChange(files);
+    });
+  }, [draftScope, inputDisabled, sending]);
+
   }
 
   return (

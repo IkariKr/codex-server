@@ -10,7 +10,7 @@
 
 - Capacitor 8 加载本地 www 连接页。ServerPlugin 校验地址并启动非导出的 SessionActivity。
 - SessionActivity 使用独立 WebView 加载服务器现有 React 前端，复用同源 Cookie、WebSocket、上传和 API。远程页面无 Capacitor 桥。服务器须保持在线，更新网页无需重装客户端。
-- 附件选择通过系统文档选择器完成。尚未接入系统分享目标、原生通知和生物识别。浏览器跳转式第三方登录可能受限。
+- 附件选择通过系统文档选择器完成。分享及设备操作通过仅限指定来源和顶层窗口的消息端口交互。浏览器跳转式第三方登录可能受限。
 
 ## 本地构建
 
@@ -26,3 +26,14 @@ Set-Location android
 测试包位于 `android/app/build/outputs/apk/debug/app-debug.apk`。正式发布时在 Android Studio 使用自己的发布密钥签名。签名不同的安装包不能直接覆盖安装。
 
 连接页测试在 mobile 目录运行 `node --test launcher.test.js`，默认使用 Edge，可通过 PW_CHANNEL 指定其他已安装的 Chromium 通道。该测试模拟原生桥。真机验收还需检查登录、重启恢复、键盘遮挡、文件多选、断线重试和返回键。
+
+## Android 0.1.8
+
+连接页的「Android 设置与更新」或新版服务器的通知设置可以打开原生设置。需要更新服务端才能使用事件接口、通知跳转及系统分享。请使用新版 Android System WebView。
+
+- 通知默认关闭。启用后可单独选择任务成功、失败、审批与 EVA。会话存活时每 8 秒检查，后台由 WorkManager 按 15 分钟周期补查，系统省电策略可能延迟。没有云推送。服务端仅在内存保留最近 128 条事件元数据，重启后清空。切换服务器后需重新开启。
+- 在其他应用选择分享至 Codex Server，确认后加入当前会话草稿。最多 16 个文件、合计 64 MiB，附件会上传至连接的服务器。预览文件的更多菜单可分享，下载使用系统保存对话框。
+- 应用锁默认关闭，启用时验证身份，切到后台再返回需要重新解锁。Android 11 及以上允许使用系统锁屏凭据。应用锁不替代服务器登录。
+- 启动时默认每 12 小时最多检查一次 GitHub 稳定版，也可手动检查。只接受更高 versionCode、同包名、同签名、大小及 SHA-256 匹配的 APK。安装需要系统授权与用户确认。
+
+发布前递增 android/app/build.gradle 的 versionCode。手动触发 .github/workflows/android.yml 将 codex-server-android-<versionCode>.apk 附加到已有稳定版。android-release 环境需配置 ANDROID_KEYSTORE_BASE64、ANDROID_STORE_PASSWORD、ANDROID_KEY_ALIAS、ANDROID_KEY_PASSWORD。不要将本机调试密钥用于公开发布。正式签名与本机测试签名不同，首次切换需要卸载旧包，会清空本地数据。

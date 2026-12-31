@@ -20,6 +20,7 @@ export default {
   'files.empty': ["没有标题", "沒有標題", "No headings"],
   'files.preview': ["预览", "預覽", "Preview"],
   'files.raw': ["源码", "原始碼", "Raw"],
+  'files.share': ["分享文件", "分享檔案", "Share File"],
   'files.download': ["下载文件", "下載檔案", "Download File"],
   'files.content': ["复制内容", "複製內容", "Copy Content"],
   'files.path': ["复制路径", "複製路徑", "Copy Path"],

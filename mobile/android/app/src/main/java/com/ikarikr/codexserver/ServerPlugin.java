@@ -26,7 +26,8 @@ public class ServerPlugin extends Plugin {
             return;
         }
         getActivity().runOnUiThread(() -> {
-            getActivity().startActivity(new Intent(getActivity(), SessionActivity.class).putExtra("origin", origin));
+            NativeAlerts.select(getActivity(), origin);
+            getActivity().startActivity(new Intent(getActivity(), SessionActivity.class).putExtra("origin", origin).putExtra("settings", call.getBoolean("settings", false)));
             JSObject result = new JSObject();
             result.put("origin", origin);
             call.resolve(result);
