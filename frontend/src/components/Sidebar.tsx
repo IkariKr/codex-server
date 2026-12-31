@@ -737,7 +737,9 @@ export function Sidebar({
         />
       )}
       <aside id="thread-sidebar"
-        className={`fixed inset-y-0 left-0 z-40 ${hidden ? 'hidden' : 'flex'} w-[84vw] max-w-80 flex-col border-r border-slate-800/90 bg-[#0d131f] transition-transform duration-200 lg:relative lg:z-10 lg:border-r-0 lg:w-(--sidebar-width) lg:max-w-none lg:shrink-0 lg:translate-x-0 ${
+        data-collapsed={hidden ? 'true' : 'false'}
+        inert={hidden ? true : undefined}
+        className={`sidebar-drawer fixed inset-y-0 left-0 z-40 flex w-[84vw] max-w-80 flex-col border-r border-slate-800/90 bg-[#0d131f] lg:relative lg:z-10 lg:border-r-0 lg:max-w-none lg:shrink-0 lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >

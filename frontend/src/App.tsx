@@ -1233,7 +1233,7 @@ export function App() {
                 </span>
               )}
             </button>
-            {connection.wide && <div className={`flex shrink-0 items-center gap-2 pl-4 ${sidebarHidden ? '' : 'w-(--sidebar-width)'}`}>
+            {connection.wide && <div data-collapsed={sidebarHidden ? 'true' : 'false'} className="workspace-brand flex shrink-0 items-center gap-2 pl-4">
               {indicator}
               <span className="text-sm font-semibold tracking-tight">Codex Server</span>
               <button type="button" aria-label={toggleLabel} title={toggleLabel}

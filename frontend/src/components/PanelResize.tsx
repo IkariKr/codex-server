@@ -64,6 +64,15 @@ export function PanelResize({
     handle.current?.closest<HTMLElement>('[data-workspace]')?.style.setProperty(cssVar, width + 'px');
   }, [cssVar, width]);
 
+  const setResizing = (active: boolean) => {
+    const workspace = handle.current?.closest<HTMLElement>('[data-workspace]');
+    if (!workspace) return;
+    if (active) workspace.dataset.resizing = controlsId;
+    else if (workspace.dataset.resizing === controlsId) delete workspace.dataset.resizing;
+  };
+
+  useLayoutEffect(() => () => setResizing(false), [controlsId]);
+
   function update(value: number, save = true) {
     const next = Math.max(min, Math.min(max, Math.round(value)));
     setPreferred(next);
@@ -91,6 +100,7 @@ export function PanelResize({
         if (e.button !== 0 || !e.isPrimary) return;
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
+        setResizing(true);
         drag.current = { id: e.pointerId, x: e.clientX, width };
       }}
       onPointerMove={e => {
@@ -101,9 +111,13 @@ export function PanelResize({
         const from = drag.current;
         if (from?.id !== e.pointerId) return;
         drag.current = null;
+        setResizing(false);
         if (from.x !== e.clientX) update(from.width + sign * (e.clientX - from.x));
       }}
-      onLostPointerCapture={() => { drag.current = null; }}
+      onLostPointerCapture={() => {
+        drag.current = null;
+        setResizing(false);
+      }}
       onDoubleClick={() => update(initial)}
       onKeyDown={e => {
         const step = e.shiftKey ? 40 : 10;

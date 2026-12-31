@@ -494,7 +494,6 @@ export function DotWorkspace({dot,desktop,standalone=false,close}:DotWorkspacePr
        {(['feed','automations','files','custom'] as const).map(key=>
        <button key={key} type="button" role="tab" aria-selected={tab===key} onClick={()=>setTab(key)}>{t(`dot.${key}`)}</button>)}
       </div>
-      <button type="button" className="dot-return" aria-label={desktopCopy.closePanel} title={desktopCopy.closePanel} onClick={()=>setSideOpen(false)}><X size={16}/></button>
      </div>
      <div className="dot-panel-body" role="tabpanel" aria-label={t(`dot.${tab}`)}>
       {tab==='custom'?<Role profile={profile} save={save} expanded/>

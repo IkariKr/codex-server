@@ -85,7 +85,47 @@ export function ChatTools(props: ChatToolsProps) {
   });
   const [deleting, setDeleting] = useState<string | null>(null);
   const [sequence, setSequence] = useState(0);
+  const [desktopPhase, setDesktopPhase] = useState<'closed' | 'entering' | 'open' | 'closing'>(() =>
+    open && desktop ? 'open' : 'closed',
+  );
   const detail = side.current !== null;
+  const reducedMotion = () =>
+    document.documentElement.classList.contains('still') ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  useLayoutEffect(() => {
+    if (!desktop) {
+      setDesktopPhase('closed');
+      return;
+    }
+    if (open) {
+      if (reducedMotion()) {
+        setDesktopPhase('open');
+        return;
+      }
+      setDesktopPhase(prev => (prev === 'open' ? 'open' : 'entering'));
+      let innerFrame = 0;
+      const frame = requestAnimationFrame(() => {
+        // Ensure browser commits width: 0 before transitioning to open.
+        void panel.current?.offsetWidth;
+        innerFrame = requestAnimationFrame(() => setDesktopPhase('open'));
+      });
+      return () => {
+        cancelAnimationFrame(frame);
+        if (innerFrame) cancelAnimationFrame(innerFrame);
+      };
+    }
+    setDesktopPhase(prev => {
+      if (prev === 'closed') return 'closed';
+      return reducedMotion() ? 'closed' : 'closing';
+    });
+  }, [open, desktop]);
+
+  useLayoutEffect(() => {
+    if (!desktop || desktopPhase !== 'closing') return;
+    const timer = window.setTimeout(() => setDesktopPhase('closed'), 320);
+    return () => window.clearTimeout(timer);
+  }, [desktop, desktopPhase]);
   const canSend = props.connected && !side.busy && !side.loading && !side.running && !!side.draft.trim();
   const send = async () => {
     if (!canSend) return;
@@ -236,7 +276,7 @@ export function ChatTools(props: ChatToolsProps) {
     back();
   };
 
-  if (!open) return null;
+  if (desktop ? desktopPhase === 'closed' : !open) return null;
 
   const body = <>
     {side.error && <div role="alert" className="flex max-h-24 items-center gap-2 overflow-auto px-4 py-2 text-sm text-rose-300">
@@ -327,6 +367,7 @@ export function ChatTools(props: ChatToolsProps) {
   </>;
 
   if (desktop) {
+    const closing = desktopPhase === 'closing';
     return (
       <aside
         id="side-chat-panel"
@@ -336,8 +377,15 @@ export function ChatTools(props: ChatToolsProps) {
         aria-label={t('input.tools')}
         tabIndex={-1}
         data-side-chat-panel
+        data-state={desktopPhase}
+        inert={closing ? true : undefined}
         className="side-chat-panel"
         onKeyDown={handleDesktopKeyDown}
+        onTransitionEnd={e => {
+          if (closing && e.target === e.currentTarget && e.propertyName === 'width') {
+            setDesktopPhase('closed');
+          }
+        }}
       >
         <PanelResize
           edge="left"
@@ -351,44 +399,48 @@ export function ChatTools(props: ChatToolsProps) {
           label={resizeCopy.label}
           title={resizeCopy.title}
         />
-        <div className="side-chat-header">
-          <div className="side-chat-header-start">
-            {detail && (
-              <button
-                type="button"
-                aria-label={t('input.sideBack')}
-                title={t('input.sideBack')}
-                className="side-chat-icon-btn"
-                onClick={back}
-              >
-                <ArrowLeft size={16} />
-              </button>
-            )}
-            <h2 className="side-chat-title">{t('input.sideChat')}</h2>
-          </div>
-          <div className="side-chat-header-end">
-            <button
-              type="button"
-              aria-label={t('input.sideNew')}
-              title={t('input.sideNew')}
-              className="side-chat-icon-btn"
-              disabled={side.busy || side.current === ''}
-              onClick={() => side.select('')}
-            >
-              <Plus size={16} />
-            </button>
-            <button
-              type="button"
-              aria-label={t('input.closeTools')}
-              title={t('input.closeTools')}
-              className="side-chat-icon-btn"
-              onClick={() => closePanel(true)}
-            >
-              <X size={16} />
-            </button>
+        <div className="side-chat-clip">
+          <div className="side-chat-inner">
+            <div className="side-chat-header">
+              <div className="side-chat-header-start">
+                {detail && (
+                  <button
+                    type="button"
+                    aria-label={t('input.sideBack')}
+                    title={t('input.sideBack')}
+                    className="side-chat-icon-btn"
+                    onClick={back}
+                  >
+                    <ArrowLeft size={16} />
+                  </button>
+                )}
+                <h2 className="side-chat-title">{t('input.sideChat')}</h2>
+              </div>
+              <div className="side-chat-header-end">
+                <button
+                  type="button"
+                  aria-label={t('input.sideNew')}
+                  title={t('input.sideNew')}
+                  className="side-chat-icon-btn"
+                  disabled={side.busy || side.current === ''}
+                  onClick={() => side.select('')}
+                >
+                  <Plus size={16} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('input.closeTools')}
+                  title={t('input.closeTools')}
+                  className="side-chat-icon-btn"
+                  onClick={() => closePanel(true)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            {body}
           </div>
         </div>
-        {body}
       </aside>
     );
   }
