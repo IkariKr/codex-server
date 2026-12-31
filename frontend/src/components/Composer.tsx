@@ -428,17 +428,6 @@ export function Composer({
     }
   }
 
-  function handleFileChange(files: FileList | File[] | null) {
-    if (!files?.length || editorDisabled || sending) return;
-    if (offline) return setErrorText(t('core.offline'));
-    const batch = Array.from(files, file => {
-      const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
-      if (preview) previews.current.add(preview);
-      return { file, preview };
-    });
-    setAttachments(list => [...list, ...batch]);
-    if (fileInputRef.current) fileInputRef.current.value = '';
-    void uploadBatch(batch);
   useEffect(() => {
     if (inputDisabled || sending) return;
     return receiveAndroidFiles((incoming, files) => {
@@ -450,6 +439,17 @@ export function Composer({
     });
   }, [draftScope, inputDisabled, sending]);
 
+  function handleFileChange(files: FileList | File[] | null) {
+    if (!files?.length || editorDisabled || sending) return;
+    if (offline) return setErrorText(t('core.offline'));
+    const batch = Array.from(files, file => {
+      const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
+      if (preview) previews.current.add(preview);
+      return { file, preview };
+    });
+    setAttachments(list => [...list, ...batch]);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    void uploadBatch(batch);
   }
 
   return (
