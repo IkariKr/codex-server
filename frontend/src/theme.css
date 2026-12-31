@@ -259,7 +259,7 @@ html[data-palette='oled'] {
   --color-cyan-400: var(--theme-muted);
   --color-violet-400: var(--theme-muted);
 
-  & ::selection { background: #ddd; color: #000; }
+  & ::selection { background-color: rgba(64, 132, 255, 0.26); color: inherit; }
   & :focus-visible { outline-color: var(--theme-fg); }
   & ::-webkit-scrollbar-thumb { background: #ffffff38; }
   & ::-webkit-scrollbar-thumb:hover { background: #ffffff66; }

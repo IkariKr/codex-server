@@ -15,6 +15,16 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* Match agy-server soft translucent blue selection across dark, OLED, and light themes. */
+  ::selection {
+    background-color: rgba(64, 132, 255, 0.28);
+    color: inherit;
+  }
+  html.light ::selection {
+    background-color: rgba(59, 130, 246, 0.22);
+    color: inherit;
+  }
+
   /* Custom slim scrollbars */
   ::-webkit-scrollbar {
     width: 6px;
@@ -107,10 +117,12 @@ html.light .prose-codex {
 .prose-codex h4 { font-size: 1.05em; }
 .prose-codex h5 { font-size: 1em; }
 .prose-codex h6 { font-size: .95em; color: var(--theme-muted); }
-.prose-codex li + li { margin-top: .25em; }
+.prose-codex li { line-height: 1.8; }
+.prose-codex li > p { margin: 0; }
+.prose-codex li > :is(ul, ol) { margin-block: 0; }
 .prose-codex ul ul { list-style-type: circle; }
 .prose-codex li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.2em; }
-.prose-codex input[type=checkbox] { margin-right: .3em; accent-color: var(--theme-accent); }
+.prose-codex input[type=checkbox] { margin-right: .3em; vertical-align: -0.1em; accent-color: var(--theme-accent); }
 .prose-codex blockquote {
   margin: .75em 0;
   padding: .35em .9em;
