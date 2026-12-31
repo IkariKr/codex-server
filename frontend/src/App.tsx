@@ -1207,7 +1207,7 @@ export function App() {
           <div className="flex shrink-0 items-center gap-2">
 
             {connection.wide && refreshButton}
-            {activeThread && <ThreadMenu key={activeThread.id} thread={activeThread} turns={activeTurns}
+            {activeThread && <ThreadMenu desktop={connection.wide} key={activeThread.id} thread={activeThread} turns={activeTurns}
               archived={archivedThreads.some(t => t.id === activeThread.id)}
               pinned={pins.includes(activeThread.id)} unread={!!receipts[activeThread.id]?.firstUnread}
               connected={effectiveConnected} running={isTurnActive || activeThread.status?.type === 'active'}

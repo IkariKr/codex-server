@@ -311,3 +311,42 @@ html.light .user-bubble .sent-quote { color: #2175ae; }
   font-size: 12px;
   color: var(--theme-muted);
 }
+
+/* Desktop conversation actions, anchored to the header overflow button. */
+.thread-menu {
+  position: fixed;
+  inset: var(--menu-top, 40px) var(--menu-right, 12px) auto auto;
+  margin: 0;
+  width: 184px;
+  border: 1px solid color-mix(in srgb, var(--theme-fg) 15%, var(--theme-card));
+  border-radius: 12px;
+  background: var(--theme-card);
+  color: var(--theme-fg);
+  box-shadow: 0 8px 28px #0003, 0 2px 6px #0002;
+  overflow: hidden;
+  font-size: 14px;
+}
+.thread-menu::backdrop { background: transparent; }
+.thread-menu > div {
+  padding: 4px;
+  max-height: calc(100dvh - var(--menu-top, 40px) - 10px);
+}
+.thread-menu .thread-action {
+  gap: 8px;
+  padding: 5px 8px;
+  min-height: 31px;
+  border-radius: 7px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.thread-menu .thread-action svg { width: 14px; height: 14px; flex: none; }
+.thread-menu .thread-action .lucide-chevron-right { opacity: .55; width: 12px; }
+.thread-menu .thread-action:enabled:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--theme-fg) 9%, transparent);
+  outline: none;
+}
+.thread-menu hr { margin: 4px -4px; border-color: color-mix(in srgb, var(--theme-fg) 12%, transparent); }
+.thread-menu:not([data-page=main],[data-page=copy]) { width: 320px; }
+.thread-menu:not([data-page=main],[data-page=copy]) > div { padding: 8px 8px 16px; }
+.thread-menu fieldset { min-width: 0; }
+.thread-menu h2 { overflow-wrap: anywhere; }

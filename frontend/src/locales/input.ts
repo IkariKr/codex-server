@@ -98,6 +98,8 @@ export default {
   'input.message': ['给 Codex 发消息…', '傳送訊息給 Codex…', 'Message Codex...'],
   'input.stop': ['停止当前轮次', '停止目前回合', 'Stop active turn'],
   'input.send': ['发送', '傳送', 'Send'],
+  'picker.viewUsage': ['查看用量','查看用量','View usage'],
+  'picker.refreshUsage': ['刷新用量','重新整理用量','Refresh usage'],
   'picker.usage': ['用量','用量','Usage'],
   'picker.week': ['周额度','每週額度','Weekly limit'],
   'picker.fiveHours': ['5 小时额度','5 小時額度','5-hour limit'],

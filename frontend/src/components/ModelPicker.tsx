@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, ChevronRight, X, Zap } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Gauge, RefreshCw, X, Zap } from 'lucide-react';
 import { t } from '../i18n.ts';
 import type { ModelInfo } from '../types';
 import { levels, fastTier, selectModel, type Selection } from '../modelSelection';
@@ -50,10 +50,36 @@ export function Controls({model,selection,onChange}: Pick<Props,'selection'|'onC
 
 export function ModelPicker({models,selection,onChange,usage}:Props) {
   const [open,setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [desktop,setDesktop] = useState(false);
+  const [expanded,setExpanded] = useState(false);
+  const [showUsage,setShowUsage] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const active = useRef<HTMLDivElement>(null);
   const start = useRef(0);
   const current = models.find(m=>m.model===selection.model);
+  useLayoutEffect(()=>{
+    const button = trigger.current;
+    const popup = dialog.current;
+    if (!open || !button || !popup) return;
+    const position = () => {
+      const wide = window.matchMedia('(min-width: 1024px)').matches;
+      setDesktop(wide);
+      if (!wide) return;
+      const rect = button.getBoundingClientRect();
+      popup.style.setProperty('--anchor-x', Math.max(8,rect.left)+'px');
+      popup.style.setProperty('--anchor-bottom', Math.max(8,Math.min(innerHeight-220,innerHeight-rect.top+6))+'px');
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(button);
+    if (button.parentElement) observer.observe(button.parentElement);
+    window.addEventListener('resize',position);
+    return ()=>{
+      observer.disconnect();
+      window.removeEventListener('resize',position);
+    };
+  },[open]);
   useEffect(()=>{
     const node = dialog.current;
     if (!open || !node) return;
@@ -73,37 +99,47 @@ export function ModelPicker({models,selection,onChange,usage}:Props) {
     return ()=>clearTimeout(timer);
   },[open,selection.model]);
   return <>
-    {current && <button data-testid="model-picker-trigger" className="mp-trigger" type="button"
-      aria-haspopup="dialog" aria-expanded={open} onClick={()=>{usage.refresh();setOpen(true)}}>
+    {current && <button ref={trigger} data-testid="model-picker-trigger" className="mp-trigger" type="button"
+      aria-haspopup="dialog" aria-expanded={open} onClick={()=>{usage.refresh();setExpanded(false);setShowUsage(false);setOpen(true)}}>
       {selection.fast && <Zap size={15} className="text-sky-400" fill="currentColor" aria-label={t('picker.fast')}/>}
       <span className="truncate text-slate-100">{current.displayName || current.model}</span>
       <span>{label(selection.effort)}</span><ChevronDown size={15}/>
     </button>}
-    {open && createPortal(<dialog ref={dialog} className="mp-overlay" aria-label={t('input.model')}
+    {open && createPortal(<dialog ref={dialog} className="mp-overlay mp-picker" aria-label={t('input.model')}
       onCancel={e=>{e.preventDefault();setOpen(false)}}
       onClick={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
       <section className="mp-sheet" data-testid="model-picker-sheet">
         <header onPointerDown={e=>{start.current=e.clientY;if(e.target===e.currentTarget)e.currentTarget.setPointerCapture(e.pointerId)}}
           onPointerUp={e=>{if(e.clientY-start.current>45)setOpen(false)}}>
           {t('input.model')}
-          <button aria-label={t('core.close')} onClick={()=>setOpen(false)}><X size={20}/></button>
+          {desktop ? <button aria-label={t('picker.refreshUsage')} title={t('picker.refreshUsage')}
+            onClick={()=>{setShowUsage(true);usage.refresh()}}><RefreshCw size={13}/></button> :
+          <button aria-label={t('core.close')} onClick={()=>setOpen(false)}><X size={20}/></button>}
         </header>
         <div className="mp-list">
           {models.map(m=>{
             const selected=m===current;
+            const visible=selected && (!desktop || expanded);
             return <div key={m.model} ref={selected?active:null}>
-              <button className="mp-row" aria-expanded={selected} onClick={()=>onChange(selectModel(m,selection))}>
+              <button className="mp-row" aria-expanded={visible} onClick={()=>{
+                if (desktop) setExpanded(!visible);
+                if (!desktop || !selected) onChange(selectModel(m,selection));
+              }}>
                 <span className="truncate mr-auto">{m.displayName || m.model}</span>
                 {selected ? <><span className="text-sm text-slate-400">{label(selection.effort)}</span>
                   <Check size={19} className="text-sky-400"/></> : <ChevronRight size={17} className="text-slate-500"/>}
               </button>
-              <div className="mp-fold" inert={!selected}>
+              <div className="mp-fold" inert={!visible}>
                 <div><Controls model={m} selection={selected?selection:selectModel(m,selection)} onChange={onChange}/></div>
               </div>
             </div>;
           })}
         </div>
-        <ModelUsage usage={usage} model={current}/>
+        {desktop && <button className="mp-usage-toggle" aria-expanded={showUsage} onClick={()=>setShowUsage(!showUsage)}>
+          <Gauge size={14}/>{t('picker.viewUsage')}
+          {showUsage ? <ChevronDown size={13}/> : <ChevronRight size={13}/>}
+        </button>}
+        {(!desktop || showUsage) && <ModelUsage usage={usage} model={current}/>}
       </section>
     </dialog>,document.body)}
   </>;
