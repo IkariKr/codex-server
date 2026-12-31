@@ -21,14 +21,18 @@ async function open(page: Page, fail = false, count = 80, longAnswer = true, quo
       }
       if (method === 'thread/turns/list') {
         calls.push([params.itemsView,params.sortDirection,params.limit].join('/'))
+        if (fail && params.cursor && params.limit > 1) {
+          fail = false
+          ws.send(JSON.stringify({kind:'rpc_result',id,error:{code:-32000,message:'page failed'}}))
+          return
+        }
         const end = Number(params.cursor ?? count)
         const start = Math.max(0,end - params.limit)
         result = {data:turns.slice(start,end).reverse(),nextCursor:start ? String(start) : null}
       }
       if (method === 'thread/read') {
         if (params.includeTurns) calls.push('full')
-        result = fail ? {} : {thread:{...thread,turns}}
-        fail = false
+        result = {thread:{...thread,turns}}
       }
       if (method === 'config/read') result = {config:{},origins:{}}
       ws.send(JSON.stringify({kind:'rpc_result',id,result}))
@@ -52,20 +56,22 @@ test('refresh reads one turn, downward scroll and background sync do not fetch o
   await chat.dispatchEvent('wheel',{deltaY:80})
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect.poll(() => calls).toEqual(['subscribe','full/desc/1','subscribe','full/desc/1','notLoaded/desc/1'])
+  await chat.evaluate(el => { el.scrollTop = 0 })
   const top = () => chat.getByText('Question 79').evaluate(el => el.getBoundingClientRect().top)
   const before = await top()
   await chat.dispatchEvent('touchstart',{touches:[{identifier:1,clientY:100}]})
   await chat.dispatchEvent('touchmove',{touches:[{identifier:1,clientY:160}]})
-  await expect(chat.locator('[data-chat-turn]')).toHaveCount(80)
+  await expect(chat.locator('[data-chat-turn]')).toHaveCount(11)
   expect(Math.abs(await top() - before)).toBeLessThan(3)
-  await chat.dispatchEvent('wheel',{deltaY:-80})
-  expect(calls.filter(x => x === 'full')).toHaveLength(1)
+  expect(calls).not.toContain('full')
+  expect(calls.filter(x => x === 'full/desc/10')).toHaveLength(1)
 })
 
-test('desktop upward wheel loads earlier turns and allows retry on failure',async ({page}) => {
+test('desktop upward wheel loads earlier turns by page and allows retry on failure',async ({page}) => {
   await page.setViewportSize({width:1280,height:800})
   const calls = await open(page,true)
   const chat = page.locator('[data-chat-history]')
+  await chat.evaluate(el => { el.scrollTop = 0 })
   const top = () => chat.getByText('Question 79').evaluate(el => el.getBoundingClientRect().top)
   await chat.hover()
   await page.mouse.wheel(0,-100)
@@ -74,9 +80,10 @@ test('desktop upward wheel loads earlier turns and allows retry on failure',asyn
   await chat.getByText(/重试/).scrollIntoViewIfNeeded()
   const before = await top()
   await chat.getByText(/重试/).click()
-  await expect(chat.locator('[data-chat-turn]')).toHaveCount(80)
+  await expect(chat.locator('[data-chat-turn]')).toHaveCount(11)
   expect(Math.abs(await top() - before)).toBeLessThan(3)
-  expect(calls.filter(x => x === 'full')).toHaveLength(2)
+  expect(calls).not.toContain('full')
+  expect(calls.filter(x => x === 'full/desc/10')).toHaveLength(2)
 })
 
 test('two short exchanges fit without a history button', async ({page}) => {
@@ -99,9 +106,11 @@ test('short messages fill only one viewport before a manual scroll', async ({pag
   expect(visible).toBeGreaterThan(1)
   expect(visible).toBeLessThan(10)
   expect(calls).not.toContain('full')
+  await chat.evaluate(el => { el.scrollTop = 0 })
   await chat.dispatchEvent('wheel',{deltaY:-60})
-  await expect(chat.locator('[data-chat-turn]')).toHaveCount(80)
-  expect(calls.filter(x => x === 'full')).toHaveLength(1)
+  await expect(chat.locator('[data-chat-turn]')).toHaveCount(visible + 10)
+  expect(calls).not.toContain('full')
+  expect(calls.filter(x => x === 'full/desc/10')).toHaveLength(1)
 })
 
 test('sent quote loads older history and highlights the exact source', async ({page}) => {

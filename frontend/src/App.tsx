@@ -169,7 +169,7 @@ export function App() {
   const historyWindow = useRef(new Map<string, number>());
   const loadThreadHistory = useCallback(async (client: CodexWSClient, threadId: string, subscribe = false, expand = false) => {
     const limit = expand ? 0 : historyWindow.current.get(threadId) ?? 1;
-    if (expand && historyReads.current.get(threadId)?.expanding) return;
+    if (historyReads.current.get(threadId)?.expanding) return;
     const quiet = !expand && historyWindow.current.has(threadId);
     const token = { changed: false, expanding: expand };
     let loaded = false;
@@ -231,6 +231,62 @@ export function App() {
       }
     }
   }, []);
+
+  // Load the next page of older turns via cursor pagination so scrolling up on
+  // large threads stays fast instead of blocking on a full thread/read snapshot.
+  const loadOlderTurns = useCallback(async (client: CodexWSClient, threadId: string, pageSize = 10) => {
+    if (historyReads.current.get(threadId)?.expanding) return;
+    const cursor = olderCursor.current.get(threadId);
+    if (!cursor) {
+      await loadThreadHistory(client, threadId, false, true);
+      return;
+    }
+    const token = { changed: false, expanding: true };
+    let loaded = false;
+    let fallback = false;
+    try {
+      historyReads.current.set(threadId, token);
+      setHistoryStatus(prev => ({ ...prev, [threadId]: 'loading' }));
+      const page = await client.rpc<{ data: TurnRecord[]; nextCursor?: string | null }>(
+        'thread/turns/list', { threadId, itemsView: 'full', sortDirection: 'desc', limit: pageSize, cursor });
+      if (historyReads.current.get(threadId) !== token || client !== clientRef.current) return;
+      if (!Array.isArray(page.data) || page.data.some(turn => !Array.isArray(turn.items))) {
+        fallback = true;
+        return;
+      }
+      loaded = true;
+      const older = [...page.data].reverse();
+      const nextCursor = page.nextCursor && page.nextCursor !== cursor && older.length > 0 ? page.nextCursor : null;
+      if (nextCursor) olderCursor.current.set(threadId, nextCursor);
+      else olderCursor.current.delete(threadId);
+      setTurnsByThread(prev => {
+        const visible = prev[threadId] ?? [];
+        const seen = new Set(visible.map(turn => turn.id));
+        const prepended = older.filter(turn => !seen.has(turn.id));
+        const merged = prepended.length ? [...prepended, ...visible] : visible;
+        historyWindow.current.set(threadId, nextCursor ? merged.length : 0);
+        return prepended.length ? { ...prev, [threadId]: merged } : prev;
+      });
+    } catch {
+      // Keep olderCursor intact so the retry button can resume from this page.
+    } finally {
+      if (historyReads.current.get(threadId) === token) {
+        historyReads.current.delete(threadId);
+        if (!fallback) {
+          setHistoryStatus(prev => {
+            if (!loaded) return { ...prev, [threadId]: 'error' };
+            const next = { ...prev };
+            delete next[threadId];
+            return next;
+          });
+        }
+      }
+    }
+    if (fallback && client === clientRef.current) {
+      olderCursor.current.delete(threadId);
+      await loadThreadHistory(client, threadId, false, true);
+    }
+  }, [loadThreadHistory]);
 
   // Prepend one older turn without fetching the visible suffix again. An explicit
   // scroll or reconnect supersedes this request, and live updates stay intact.
@@ -1345,6 +1401,11 @@ export function App() {
             status: historyStatus[activeThreadId],
             fill: () => { if (effectiveConnected) void fillViewport(activeThreadId); },
             load: () => {
+              const client = clientRef.current;
+              if (client && effectiveConnected && historyStatus[activeThreadId] !== 'loading')
+                void loadOlderTurns(client, activeThreadId);
+            },
+            loadAll: () => {
               const client = clientRef.current;
               if (client && effectiveConnected && historyStatus[activeThreadId] !== 'loading')
                 void loadThreadHistory(client, activeThreadId, false, true);

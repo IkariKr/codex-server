@@ -8,7 +8,7 @@ type Question = { id: string; time: number; text: string; element?: HTMLElement 
 export function QuestionRail({ container, older, threadId }: {
   threadId: string;
   container: RefObject<HTMLDivElement | null>;
-  older?: { status?: 'loading' | 'error'; load: () => void };
+  older?: { status?: 'loading' | 'error'; load: () => void; loadAll?: () => void };
 }) {
   const [enabled, setEnabled] = useState(() => matchMedia(desktop).matches);
   const [nodes, setNodes] = useState<HTMLElement[]>([]);
@@ -143,7 +143,7 @@ export function QuestionRail({ container, older, threadId }: {
           if (node.element) { setTarget(undefined); jump(node.element); }
           else if (older) {
             setTarget(node.id);
-            if (older.status !== 'loading') older.load();
+            if (older.status !== 'loading') (older.loadAll ?? older.load)();
           }
         }}><span /></button>)}
     </div>

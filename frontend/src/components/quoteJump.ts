@@ -76,7 +76,7 @@ function locate(root: HTMLElement, jump: Jump, complete: boolean) {
 }
 
 export function useQuoteJump(container: React.RefObject<HTMLDivElement | null>, enabled: boolean,
-  older?: {status?: string; load: () => void}) {
+  older?: {status?: string; load: () => void; loadAll?: () => void}) {
   const [jump, setJump] = useState<Jump>();
   const [missing, setMissing] = useState(false);
   const requested = useRef(false);
@@ -101,7 +101,7 @@ export function useQuoteJump(container: React.RefObject<HTMLDivElement | null>, 
     const match = locate(root, jump, !older);
     if (!match && older && !requested.current && !older.status) {
       requested.current = true;
-      older.load();
+      (older.loadAll ?? older.load)();
       return;
     }
     if (!match && older?.status === 'loading') return;

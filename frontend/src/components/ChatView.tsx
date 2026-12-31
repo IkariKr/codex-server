@@ -64,7 +64,7 @@ interface Props {
   turns: TurnRecord[];
   controls?: EditControls;
   historyNotice?: ReactNode;
-  older?: { status?: 'loading' | 'error'; load: () => void; fill: () => void };
+  older?: { status?: 'loading' | 'error'; load: () => void; loadAll?: () => void; fill: () => void };
   sendSequence: number;
   pending: ThreadItem[];
   quote?: Omit<React.ComponentProps<typeof SelectionActions>, 'container'>;
@@ -308,14 +308,17 @@ function TurnItems({ turn, controls }: { turn: TurnRecord; controls?: EditContro
 
 // Measure immediately before React prepends history, after any scrolling during the request.
 class HistoryAnchor extends Component<{
-  partial: boolean;
+  firstTurnId?: string;
   container: React.RefObject<HTMLDivElement | null>;
   restored: () => void;
   children: ReactNode;
 }> {
   getSnapshotBeforeUpdate(prev: HistoryAnchor['props']) {
-    if (!prev.partial || this.props.partial) return null;
-    const node = this.props.container.current?.querySelector<HTMLElement>('[data-chat-turn]');
+    if (!prev.firstTurnId || !this.props.firstTurnId || prev.firstTurnId === this.props.firstTurnId) return null;
+    const el = this.props.container.current;
+    if (!el) return null;
+    const nodes = el.querySelectorAll<HTMLElement>('[data-chat-turn]');
+    const node = Array.from(nodes).find(n => n.dataset.turnId === prev.firstTurnId) ?? nodes[0];
     return node ? { node, top: node.getBoundingClientRect().top } : null;
   }
   componentDidUpdate(_: HistoryAnchor['props'], __: unknown, anchor: { node: HTMLElement; top: number } | null) {
@@ -356,7 +359,9 @@ export function ChatView({ older, historyNotice, quote, agentNames, readAgent, t
 
   const touchY = useRef<number | null>(null);
   const requestOlder = (target: EventTarget) => {
-    if (!older || older.status || (target instanceof Element && target.closest('pre,textarea'))) return;
+    const el = scrollRef.current;
+    if (!older || older.status || !el || (target instanceof Element && target.closest('pre,textarea'))) return;
+    if (el.scrollTop > 320) return;
     older.load();
   };
 
@@ -369,7 +374,8 @@ export function ChatView({ older, historyNotice, quote, agentNames, readAgent, t
     const el = scrollRef.current;
     if (!el) return;
     if (!el.clientHeight) return;
-    if (draggingScrollbar.current && el.scrollTop < lastTop.current) requestOlder(el);
+    const scrollingUp = el.scrollTop < lastTop.current;
+    if (scrollingUp && (draggingScrollbar.current || el.scrollTop <= 240)) requestOlder(el);
     lastTop.current = el.scrollTop;
     stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
   };
@@ -407,7 +413,7 @@ export function ChatView({ older, historyNotice, quote, agentNames, readAgent, t
       }}
       onClick={event => fileClick(event, setFile)} onScroll={handleScroll} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
       {quote && <SelectionActions container={scrollRef} {...quote} />}
-      <HistoryAnchor partial={!!older} container={scrollRef} restored={handleScroll}>
+      <HistoryAnchor firstTurnId={turns[0]?.id} container={scrollRef} restored={handleScroll}>
       <div data-chat-content className={older ? 'mx-auto max-w-3xl space-y-5 min-h-full flex flex-col justify-end [&>*]:shrink-0' : 'mx-auto max-w-3xl space-y-5'}>
         {older && <button type="button" disabled={older.status === 'loading'} onClick={older.load}
           className="mx-auto block min-h-10 px-4 text-sm text-slate-400 hover:text-slate-200">
@@ -420,7 +426,7 @@ export function ChatView({ older, historyNotice, quote, agentNames, readAgent, t
         )}
 
         {turns.map((turn) => (
-          <div key={turn.id} data-chat-turn className="space-y-3">
+          <div key={turn.id} data-chat-turn data-turn-id={turn.id} className="space-y-3">
             <TurnItems turn={turn} controls={controls} />
             {turn.status === 'failed' && turn.error?.message && (
               <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
