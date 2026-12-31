@@ -16,6 +16,10 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTop"
+            android:exported="false" />
+
+        <activity android:name=".LauncherActivity"
+            android:theme="@android:style/Theme.NoDisplay"
             android:exported="true">
 
             <intent-filter>

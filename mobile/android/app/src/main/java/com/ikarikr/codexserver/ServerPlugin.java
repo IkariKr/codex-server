@@ -9,11 +9,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "Server")
 public class ServerPlugin extends Plugin {
-    @PluginMethod public void shouldResume(PluginCall call) {
-        MainActivity activity = (MainActivity) getActivity();
+    @PluginMethod public void current(PluginCall call) {
         JSObject result = new JSObject();
-        result.put("resume", activity.freshLaunch);
-        activity.freshLaunch = false;
+        result.put("origin", NativeAlerts.origin(getActivity()));
         call.resolve(result);
     }
 
@@ -26,8 +24,15 @@ public class ServerPlugin extends Plugin {
             return;
         }
         getActivity().runOnUiThread(() -> {
+            String previous = NativeAlerts.origin(getActivity());
+            Intent session = new Intent(getActivity(), SessionActivity.class).putExtra("origin", origin);
+            if (!previous.isEmpty() && !previous.equals(origin)) {
+                // A different server needs a new WebView and origin-scoped bridge.
+                session.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            }
             NativeAlerts.select(getActivity(), origin);
-            getActivity().startActivity(new Intent(getActivity(), SessionActivity.class).putExtra("origin", origin).putExtra("settings", call.getBoolean("settings", false)));
+            getActivity().startActivity(session);
+            getActivity().finish();
             JSObject result = new JSObject();
             result.put("origin", origin);
             call.resolve(result);

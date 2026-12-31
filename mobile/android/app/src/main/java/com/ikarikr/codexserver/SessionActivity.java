@@ -97,7 +97,7 @@ public class SessionActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (web.canGoBack()) web.goBack();
-                else finish();
+                else moveTaskToBack(true);
             }
         });
         device = new Device(this,web,origin);
@@ -116,10 +116,11 @@ public class SessionActivity extends AppCompatActivity {
     private void showError(String text) {
         if (failed || isFinishing() || isDestroyed()) return;
         failed = true;
-        new AlertDialog.Builder(this).setTitle("连接失败").setMessage(origin + "\n" + text)
+        AlertDialog error = new AlertDialog.Builder(this).setTitle("连接失败").setMessage(origin + "\n" + text)
             .setPositiveButton("重试", (dialog, id) -> { failed = false; web.loadUrl(origin + "/"); })
-            .setNegativeButton("更换地址", (dialog, id) -> finish())
-            .setOnCancelListener(dialog -> finish()).show();
+            .setNegativeButton("设置", null)
+            .setCancelable(false).show();
+        error.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> device.settings());
     }
 
     @Override protected void onPause() {

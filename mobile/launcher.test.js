@@ -14,11 +14,12 @@ test('connect, restore and change server at mobile width', async t => {
   await page.addInitScript(() => {
     window.opens = []
     window.Capacitor = {Plugins:{Server:{
-      shouldResume:async () => ({resume:!location.search}),
+      current:async () => ({origin:localStorage.server || ''}),
       open:async ({address}) => {
         window.opens.push(address)
         if (address.includes('/bad')) throw Error('invalid')
-        return {origin:new URL(address).origin}
+        localStorage.server = new URL(address).origin
+        return {origin:localStorage.server}
       }
     }}}
   })
@@ -28,8 +29,7 @@ test('connect, restore and change server at mobile width', async t => {
   await page.click('button')
   await page.waitForFunction(() => localStorage.server === 'https://example.com')
   await page.reload()
-  await page.waitForFunction(() => window.opens.length === 1)
-  await page.goto('https://launcher.invalid/?back')
+  await page.waitForFunction(() => document.querySelector('input').value === 'https://example.com')
   assert.deepEqual(await page.evaluate(() => window.opens),[])
   await page.fill('input','https://example.com/bad')
   await page.click('button')

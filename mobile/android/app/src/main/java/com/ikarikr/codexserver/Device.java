@@ -125,7 +125,7 @@ final class Device {
         }
     }
 
-    private void settings() {
+    void settings() {
         if (settings!=null && settings.isShowing()) return;
         String[] items={"系统通知","任务完成","任务失败","等待审批或输入","EVA 新消息","切到后台后锁定","自动检查更新"};
         boolean[] values=new boolean[items.length];
@@ -152,7 +152,7 @@ final class Device {
             .setNegativeButton("测试通知",(d,i)->polling.execute(()->{
                 String result=NativeAlerts.test(activity.getApplicationContext());
                 activity.runOnUiThread(()->toast(result));
-            })).setPositiveButton("完成",null).show();
+            })).setPositiveButton("服务器地址",(d,i)->activity.startActivity(new Intent(activity,MainActivity.class))).show();
     }
 
     void resume() {
@@ -176,10 +176,6 @@ final class Device {
             target=intent.getStringExtra("target");
             intent.removeExtra("target");
             deliver();
-        }
-        if (intent.getBooleanExtra("settings",false)) {
-            intent.removeExtra("settings");
-            settings();
         }
         deliver();
         offerNotifications();

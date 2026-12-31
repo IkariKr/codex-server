@@ -17,7 +17,7 @@ import type { Edit, EditControls } from './components/UserBubble';
 import { remainingDrafts, type LocalDraft, ensureTurn, upsertTurnItem, appendItemDelta } from './timeline';
 import { asyncPrompts, formatAnswers } from './asyncPrompts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Folder, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings } from 'lucide-react';
+import { Folder, LogOut, Menu, Monitor, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Settings } from 'lucide-react';
 import { CodexWSClient, getAuthStatus, logout, UnauthorizedError, type Envelope, type RPCError } from './api/client';
 import { ApprovalModal } from './components/ApprovalModal';
 import { ChatView } from './components/ChatView';
@@ -1271,17 +1271,32 @@ export function App() {
       <RefreshCw className={`h-4 w-4 ${refreshFailed ? 'text-amber-400' : landing === 'loading' ? 'animate-spin' : ''}`} />
     </button>
   );
-  const settingsButton = (
-    <button
-      type="button"
-      onClick={() => setSettingsOpen(true)}
-      aria-label={tr('core.settings')}
-      title={tr('core.settings')}
-      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 lg:flex lg:min-h-8 lg:w-full lg:items-center lg:gap-2 lg:px-2 lg:text-[0.8125rem] lg:text-(--theme-fg) lg:hover:bg-(--theme-card)"
-    >
-      <Settings size={16} />
-      {connection.wide && tr('core.settings')}
-    </button>
+  const deviceName = status.deviceName || window.location.hostname;
+  const transport = window.location.protocol === 'https:' ? 'WSS' : 'WS';
+  const sidebarFooter = (
+    <div className="flex items-center gap-2 text-(--theme-fg)">
+      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-(--theme-card) text-(--theme-accent) lg:size-9">
+        <Monitor size={19} />
+      </span>
+      <div className="min-w-0 flex-1" title={window.location.origin}>
+        <div className="truncate text-sm font-medium" title={deviceName}>{deviceName}</div>
+        <div className="flex items-center gap-1.5 text-xs text-(--theme-muted)">
+          <span className={wsOpen ? 'size-2 rounded-full bg-emerald-400' : 'size-2 rounded-full bg-current'} />
+          <span className="sr-only">{tr(wsOpen ? 'core.online' : 'core.notConnected')}</span>
+          <span className="truncate">{transport} · {window.location.host}</span>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => setSettingsOpen(true)}
+        aria-label={tr('core.settings')}
+        title={tr('core.settings')}
+        className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full bg-(--theme-card) hover:bg-(--theme-panel) lg:h-9 lg:rounded-lg lg:bg-transparent lg:px-2 lg:text-[0.8125rem] lg:hover:bg-(--theme-card)"
+      >
+        <Settings size={connection.wide ? 16 : 20} />
+        {connection.wide && tr('core.settings')}
+      </button>
+    </div>
   );
   const toggleLabel = tr(sidebarHidden ? 'core.openSidebar' : 'core.closeSidebar');
 
@@ -1297,7 +1312,7 @@ export function App() {
           setSidebarOpen(false);
           resume?.();
         }}
-        mobileRefresh={connection.wide ? null : refreshButton} settings={settingsButton} models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
+        mobileRefresh={connection.wide ? null : refreshButton} footer={sidebarFooter} models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
         onOpenSidebar={() => { if (connection.wide) toggleDesktopSidebar(false); else setSidebarOpen(true); }}
         pins={pins} connection={connection.inSidebar && !connection.wide ? indicator : null} receipts={receipts}
         catalog={catalog}

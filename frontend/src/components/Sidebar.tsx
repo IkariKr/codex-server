@@ -53,7 +53,7 @@ interface Props {
   taskEpoch?: number | null;
   models?: ModelInfo[];
   mobileRefresh: React.ReactNode;
-  settings: React.ReactNode;
+  footer: React.ReactNode;
   catalog: Catalog | null;
   pageError: boolean;
   threads: ThreadSummary[];
@@ -301,7 +301,7 @@ export function Sidebar({
   dotActive = false,
   onEnterDot,
   onDismiss,
-  mobileRefresh, settings,
+  mobileRefresh, footer,
   models, catalog, pageError, taskEpoch,
   threads,
   pins, connection, hidden, receipts, archivedThreads,
@@ -748,7 +748,7 @@ export function Sidebar({
             {connection}
             <span className="truncate text-sm font-semibold tracking-tight text-slate-100">Codex Server</span>
           </div>
-          <div className="flex items-center gap-1">{mobileRefresh}{settings}</div>
+          <div className="flex items-center gap-1">{mobileRefresh}</div>
         </div>}
 
         <div className="space-y-2 border-b border-slate-800/60 px-3 py-2.5 lg:space-y-1 lg:py-2">
@@ -818,7 +818,7 @@ export function Sidebar({
           {more && (pageError ? <button className="w-full py-2 text-xs text-sky-400" onClick={()=>onLoadMore?.(showArchived)}>{tr('core.more')}</button>
             : <p className="py-2 text-center text-xs text-slate-500">{tr('core.syncing')}</p>)}
         </div>
-        {!mobileRefresh && <div className="shrink-0 px-2 pb-2 pt-1">{settings}</div>}
+        <footer className="shrink-0 border-t border-(--theme-border) px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">{footer}</footer>
         <SidebarResize />
       </aside>
 

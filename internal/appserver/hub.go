@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,6 +38,7 @@ type RPCError struct {
 
 // StatusSnapshot describes the upstream app-server connection health.
 type StatusSnapshot struct {
+	DeviceName       string `json:"deviceName,omitempty"`
 	Connected        bool   `json:"connected"`
 	Epoch            uint64 `json:"epoch"`
 	UpstreamURL      string `json:"upstreamUrl"`
@@ -78,6 +80,7 @@ type Subscriber struct {
 // Hub maintains a single persistent JSON-RPC WebSocket session with codex app-server
 // and multiplexes requests and events across connected browser clients.
 type Hub struct {
+	deviceName  string
 	upstreamURL string
 	clientName  string
 	version     string
@@ -102,7 +105,9 @@ type Hub struct {
 // NewHub constructs an app-server Hub.
 func NewHub(upstreamURL, version string) *Hub {
 	ctx, cancel := context.WithCancel(context.Background())
+	name, _ := os.Hostname()
 	return &Hub{
+		deviceName:  name,
 		upstreamURL: upstreamURL,
 		clientName:  "codex-server",
 		version:     version,
@@ -178,6 +183,7 @@ func (h *Hub) statusLocked() StatusSnapshot {
 		}
 	}
 	return StatusSnapshot{
+		DeviceName:       h.deviceName,
 		Connected:        h.connected,
 		Epoch:            h.epoch,
 		UpstreamURL:      h.upstreamURL,

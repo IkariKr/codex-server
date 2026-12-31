@@ -95,6 +95,7 @@ export interface ModelInfo {
 }
 
 export interface ServerStatus {
+  deviceName?: string;
   connected: boolean;
   epoch?: number;
   upstreamUrl: string;
