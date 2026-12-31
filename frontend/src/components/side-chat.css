@@ -297,14 +297,22 @@ html.still .side-chat-inner {
 }
 
 .side-chat-panel .side-chat-send {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
   border-radius: 9999px;
   background: var(--theme-accent);
   color: var(--theme-on-accent);
+}
+
+.side-chat-panel .side-chat-send::after,
+.side-chat-panel .side-chat-stop::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
 }
 
 .side-chat-panel .side-chat-send:disabled,
@@ -313,10 +321,11 @@ html.still .side-chat-inner {
 }
 
 .side-chat-panel .side-chat-stop {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
   border-radius: 9999px;
   background: color-mix(in srgb, #f43f5e 18%, transparent);

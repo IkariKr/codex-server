@@ -354,13 +354,13 @@ export function ChatTools(props: ChatToolsProps) {
             <button aria-label={t('input.sideStop')} disabled={!props.connected || side.busy}
               className={desktop
                 ? 'side-chat-stop'
-                : 'grid size-10 shrink-0 place-items-center rounded-full bg-rose-500/20 text-rose-300 disabled:opacity-40'}
-              onClick={() => void side.stop()}><Square size={desktop ? 13 : 15} fill="currentColor" /></button> :
+                : 'relative grid size-[26px] shrink-0 place-items-center rounded-full after:absolute after:-inset-2 bg-rose-500/20 text-rose-300 disabled:opacity-40'}
+              onClick={() => void side.stop()}><Square size={10} fill="currentColor" /></button> :
             <button aria-label={t('input.sideSend')} disabled={!canSend}
               className={desktop
                 ? 'side-chat-send'
-                : 'grid size-10 shrink-0 place-items-center rounded-full bg-sky-500 text-slate-950 disabled:opacity-40'}
-              onMouseDown={event => event.preventDefault()} onClick={() => void send()}><Send size={desktop ? 15 : 18} /></button>}
+                : 'relative grid size-[26px] shrink-0 place-items-center rounded-full after:absolute after:-inset-2 bg-sky-500 text-slate-950 disabled:opacity-40'}
+              onMouseDown={event => event.preventDefault()} onClick={() => void send()}><Send size={13} /></button>}
         </div>
       </div>
     </>}

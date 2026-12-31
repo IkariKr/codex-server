@@ -593,9 +593,9 @@ export function Composer({
                   disabled={offline}
                   onClick={onInterrupt}
                   title={t('input.stop')}
-                  className="relative flex size-8 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-0.5 bg-rose-500/20 p-2 text-rose-300 hover:bg-rose-500/30"
+                  className="relative flex size-[26px] shrink-0 items-center justify-center rounded-full after:absolute after:-inset-1.5 bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
                 >
-                  <Square className="size-3.5 fill-current" />
+                  <Square className="size-2.5 fill-current" />
                 </button>
               ) : (
                 <button key="send"
@@ -605,9 +605,9 @@ export function Composer({
                   onClick={() => void handleSubmit()}
                   data-testid={queuing ? 'queue-add' : undefined}
                   title={queuing ? t('queue.add') : t('input.send')}
-                  className="relative flex size-8 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-0.5 bg-sky-500 p-2 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="relative flex size-[26px] shrink-0 items-center justify-center rounded-full after:absolute after:-inset-1.5 bg-sky-500 text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {queuing ? <ListPlus className="h-4 w-4" /> : <Send className="h-4 w-4" />}
+                  {queuing ? <ListPlus className="size-3.5" /> : <Send className="size-3.5" />}
                 </button>
               )}
             </div>
