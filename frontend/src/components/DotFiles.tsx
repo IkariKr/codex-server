@@ -30,6 +30,14 @@ function LocalFile({file}:{file:File}){
  return src?<img src={src} alt=""/>:<FileText size={20}/>
 }
 
+export function transferDotFiles(data:DataTransfer):File[]{
+ if(data.files.length)return Array.from(data.files)
+ return Array.from(data.items).flatMap(item=>{
+  const file=item.kind==='file'&&item.getAsFile()
+  return file?[file]:[]
+ })
+}
+
 export function useDotUploads(owner:string){
  const [files,set]=useState<File[]>([])
  const [error,warn]=useState('')
@@ -42,7 +50,7 @@ export function useDotUploads(owner:string){
   return ()=>{lock.current?.abort();lock.current=null}
  },[owner])
 
- function add(incoming:FileList){
+ function add(incoming:FileList|File[]){
   if(lock.current||!incoming.length)return
   const next=[...files,...Array.from(incoming)]
   if(next.length>4||next.some(f=>!f.size)||next.reduce((n,f)=>n+f.size,0)>10*1024*1024){
@@ -139,7 +147,9 @@ export function BubbleFile({owner,file}:{owner:string,file:DotFile}){
     {load&&!failed&&!preview?<LoaderCircle size={18} className="motion-safe:animate-spin"/>:<FileText size={20}/>}
     <span>{file.name}</span></>}
   </button>
-  <dialog className="dot-preview" ref={dialog} aria-label={file.name} onCancel={e=>e.stopPropagation()}>
+  <dialog className="dot-preview" ref={dialog} aria-label={file.name}
+   onCancel={e=>e.stopPropagation()}
+   onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close()}}>
    <div className="dot-preview-bar">
     <button aria-label={t('core.back')} onClick={()=>dialog.current?.close()}><X/></button>
     <span>{file.name}</span>

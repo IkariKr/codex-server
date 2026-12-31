@@ -182,9 +182,24 @@ export function DotBrowser({visible,owner,name,children,close}:{visible:boolean,
  },[visible,mode])
  const mine=mode==='control'
  useEffect(()=>{if(!mine)show(false)},[mine])
+ useEffect(()=>{
+   if(!visible)return
+   const onKey=(e:KeyboardEvent)=>{
+     if(e.key!=='Escape'||e.defaultPrevented||e.isComposing)return
+     if(!window.matchMedia('(min-width: 1024px)').matches)return
+     if(document.querySelector('dialog[open]'))return
+     e.preventDefault()
+     e.stopPropagation()
+     close()
+   }
+   window.addEventListener('keydown',onKey,true)
+   return ()=>window.removeEventListener('keydown',onKey,true)
+ },[visible,close])
  const waiting=mode==='loading'||mode==='sleeping'||mode==='failed'
  const distance=(a:React.TouchList)=>Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY)
- return <section className="db" inert={!visible} style={{visibility:visible?'visible':'hidden'}} role="dialog" aria-label={t('browser.title',{name})}>
+ return <section className="db" inert={!visible} style={{visibility:visible?'visible':'hidden'}} role="dialog" aria-label={t('browser.title',{name})}
+   onClick={e=>{if(visible&&e.target===e.currentTarget&&window.matchMedia('(min-width: 1024px)').matches)close()}}>
+   <div className="db-window">
    {visible&&<div className="db-top">
      <button aria-label={t('core.back')} onClick={close}>{waiting?<ArrowLeft/>:<X/>}</button>
      <strong>{t('browser.title',{name})}</strong>
@@ -256,5 +271,6 @@ export function DotBrowser({visible,owner,name,children,close}:{visible:boolean,
      </button>
      {mine&&<button aria-label={t('browser.keyboard')} onClick={()=>show(!keyboard)}><Keyboard/></button>}
    </div>}
+   </div>
  </section>
 }

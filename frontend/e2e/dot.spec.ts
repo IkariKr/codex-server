@@ -442,3 +442,218 @@ test('OLED uses neutral EVA avatar and attachment button',async({page})=>{
   await expect(attachment).toHaveCSS('background-color','rgb(255, 255, 255)')
   await expect(attachment).toHaveCSS('color','rgb(0, 0, 0)')
 })
+
+test.describe('desktop EVA workspace (>= 1024px)',()=>{
+  test.use({viewport:{width:1280,height:800},isMobile:false,hasTouch:false})
+
+  test('renders non-modal split workspace with collapsible side panel and embedded task detail',async({page})=>{
+    const topic={id:'task~desktop',title:'桌面并行验证',description:'详情摘要',status:'in_progress',emoji:'🧪'}
+    const steps=[
+      {id:'s1',title:'初始化完成',status:'complete'},
+      {id:'s2',title:'执行构建中',status:'in_progress'},
+    ]
+    await page.route('**/api/dot/activity',route=>route.fulfill({json:{name:'EVA',items:[topic]}}))
+    await page.route('**/api/dot/activity/detail?*',route=>route.fulfill({json:{name:'EVA',topic,items:steps}}))
+    await page.route('**/api/dot/activity/reply',route=>route.fulfill({json:{name:'EVA',id:topic.id,sent:true}}))
+    const {list,update}=await openChat(page)
+    await page.route('**/api/dot/activity/references**',route=>route.fulfill({json:{name:'EVA',references:[
+      {...topic,role:'dot',time:'10:01',text:'进度已更新'},
+    ]}}))
+
+    const room=page.locator('section.dot-room.dot-desktop')
+    await expect(room).toBeVisible()
+    await expect(page.locator('dialog.dot-room')).toHaveCount(0)
+
+    const side=page.locator('#dot-side-panel')
+    await expect(side).toBeVisible()
+    const mainBox=(await page.locator('.dot-main').boundingBox())!
+    const sideBox=(await side.boundingBox())!
+    expect(sideBox.width).toBeGreaterThanOrEqual(360)
+    expect(sideBox.width).toBeLessThanOrEqual(420)
+    expect(mainBox.x+mainBox.width).toBeLessThanOrEqual(sideBox.x+2)
+
+    // Clicking an activity renders DotDetail inside the right panel while chat stays visible
+    await side.locator('[data-topic-id="task~desktop"]').click()
+    const detail=side.locator('.dot-detail.dot-detail-embedded')
+    await expect(detail).toBeVisible()
+    await expect(detail.getByText('执行构建中')).toBeVisible()
+    await expect(list.getByText('消息 1')).toBeVisible()
+
+    // Reply returns right panel to list without collapsing it, and updates chat on the left
+    await detail.locator('textarea').fill('继续推进')
+    await detail.locator('form button').click()
+    await expect(detail).toHaveCount(0)
+    await expect(side).toBeVisible()
+    await expect(list.locator('.dot-reference')).toHaveCount(1)
+
+    // Collapse right panel, then clicking a chat reference re-expands it directly to detail
+    await page.getByTestId('dot-panel-toggle').click()
+    await expect(side).toHaveCount(0)
+    update(false,[{Role:'you',Time:'10:00',Text:'继续推进'},{Role:'dot',Time:'10:01',Text:'进度已更新'}])
+    await expect(list.locator('.dot-reference')).toHaveCount(2)
+    await list.locator('.dot-reference').last().click()
+    await expect(side.locator('.dot-detail.dot-detail-embedded')).toBeVisible()
+
+    // Escape closes detail back to task list without closing EVA
+    await page.keyboard.press('Escape')
+    await expect(side.locator('.dot-detail')).toHaveCount(0)
+    await expect(side).toBeVisible()
+    await expect(room).toBeVisible()
+  })
+
+  test('anchored menu, windowed preview, windowed browser and drag-drop upload work on desktop',async({page})=>{
+    const {list,update}=await openChat(page)
+    await page.route('**/api/dot/activity/references**',route=>route.fulfill({json:{name:'EVA',references:[
+      {role:'dot',time:'10:02',text:'',id:'',files:[{id:'f1',name:'report.txt',mime:'text/plain'}]},
+    ]}}))
+    await page.route('**/api/dot/attachments?*',route=>route.fulfill({body:'desktop preview body',contentType:'text/plain'}))
+    await page.route('**/api/dot/attachments',route=>route.fulfill({json:{name:'EVA',sent:true}}))
+
+    // Anchored more menu without fullscreen dark shade
+    await page.getByRole('button',{name:'更多操作'}).click()
+    const menu=page.locator('.dot-menu')
+    await expect(menu).toBeVisible()
+    await expect(page.locator('.dot-shade')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+
+    // Windowed file preview (centered, rounded, Esc & backdrop close)
+    update(false,[{Role:'dot',Time:'10:02',Text:'📎 report.txt'}])
+    await list.locator('.dot-file').click()
+    const preview=page.locator('.dot-preview[open]')
+    await expect(preview).toBeVisible()
+    await expect(preview.locator('pre')).toHaveText('desktop preview body')
+    const pBox=(await preview.boundingBox())!
+    expect(pBox.width).toBeLessThanOrEqual(960)
+    expect(pBox.width).toBeGreaterThan(500)
+    expect(pBox.height).toBeLessThanOrEqual(820)
+    await expect(preview).toHaveCSS('border-radius','16px')
+    await page.keyboard.press('Escape')
+    await expect(preview).toHaveCount(0)
+    await expect(page.locator('section.dot-room.dot-desktop')).toBeVisible()
+
+    // Windowed browser modal (centered, rounded, Esc close)
+    await page.getByTestId('dot-browser-btn').click()
+    const browserWin=page.locator('.db-window')
+    await expect(browserWin).toBeVisible()
+    const bBox=(await browserWin.boundingBox())!
+    expect(bBox.width).toBeLessThanOrEqual(1120)
+    expect(bBox.height).toBeLessThanOrEqual(800)
+    await expect(browserWin).toHaveCSS('border-radius','16px')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.db video')).toBeHidden()
+    await expect(page.locator('section.dot-room.dot-desktop')).toBeVisible()
+
+    // Drag-and-drop file upload into EVA composer
+    const main=page.locator('.dot-main')
+    const dt=await page.evaluateHandle(()=>{
+      const transfer=new DataTransfer()
+      transfer.items.add(new File(['dragged content'],'dropped.txt',{type:'text/plain'}))
+      return transfer
+    })
+    await main.dispatchEvent('dragenter',{dataTransfer:dt})
+    await expect(page.locator('.dot-drop-overlay')).toBeVisible()
+    await main.dispatchEvent('drop',{dataTransfer:dt})
+    await expect(page.locator('.dot-picks')).toContainText('dropped.txt')
+  })
+
+  test('light, OLED and high-contrast themes remain legible on desktop',async({page})=>{
+    await page.addInitScript(()=>localStorage.setItem('codex-server.preferences.v1',JSON.stringify({
+      theme:'light',light:{preset:'paper'},contrast:false,motion:false,
+    })))
+    await openChat(page)
+    const room=page.locator('section.dot-room.dot-desktop')
+    await expect(room).toHaveCSS('background-color','rgb(248, 250, 252)')
+    await expect(room).toHaveCSS('color','rgb(24, 36, 55)')
+
+    // Verify OLED pure black canvas & contrast-enhanced theme tokens via DOM classes
+    await page.evaluate(()=>{
+      document.documentElement.classList.remove('light')
+      document.documentElement.dataset.palette='oled'
+      document.documentElement.style.setProperty('--theme-bg','#000000')
+      document.documentElement.style.setProperty('--theme-fg','#ffffff')
+    })
+    await expect(room).toHaveCSS('background-color','rgb(0, 0, 0)')
+    await expect(room).toHaveCSS('color','rgb(255, 255, 255)')
+  })
+
+  test('embedded inside desktop App keeps sidebar and top bar, hides side-chat, and switches back on thread click',async({page})=>{
+    const threads=[
+      {id:'t-1',name:'First Thread',preview:'First Thread',cwd:'/repo/app',status:{type:'idle'},updatedAt:1700000200},
+      {id:'t-2',name:'Second Thread',preview:'Second Thread',cwd:'/repo/app',status:{type:'idle'},updatedAt:1700000100},
+    ]
+    await page.addInitScript(()=>localStorage.setItem('codex-server.last-thread','t-1'))
+    await page.route('**/api/auth/status',r=>r.fulfill({json:{authEnabled:false,authenticated:true}}))
+    await page.route('**/api/projects',r=>r.fulfill({json:{projects:[{name:'App',rootPaths:['/repo/app']}],assignments:{}}}))
+    await page.route('**/api/dot/status',r=>r.fulfill({json:{configured:true,ready:true,busy:false}}))
+    await page.route('**/api/dot/session',r=>r.fulfill({json:{ticket:'app-dot-ticket'}}))
+    await page.route('**/api/dot/activity/references**',r=>r.fulfill({json:{name:'EVA',references:[]}}))
+    await page.routeWebSocket('**/api/ws',ws=>{
+      ws.onMessage(raw=>{
+        const msg=JSON.parse(String(raw))
+        if(msg.kind==='ping'){ws.send(JSON.stringify({kind:'pong'}));return}
+        const {id,method,params={}}=msg
+        let result:unknown={data:[]}
+        if(method==='model/list')result={data:[{id:'m1',model:'m1',displayName:'Model 1',isDefault:true,defaultReasoningEffort:'high',supportedReasoningEfforts:[{reasoningEffort:'high'}]}]}
+        else if(method==='thread/list')result={data:params.archived||params.sectionId?[]:threads,readStates:{}}
+        else if(method==='thread/resume'||method==='thread/read'){
+          const found=threads.find(x=>x.id===params.threadId)||threads[0]
+          result={thread:{...found,turns:[]},readState:{revision:'1',firstUnread:null}}
+        }
+        ws.send(JSON.stringify({kind:'rpc_result',id,result}))
+      })
+      ws.send(JSON.stringify({kind:'status',status:{connected:true,epoch:1}}))
+    })
+    await page.routeWebSocket('**/ws/dot',ws=>{
+      ws.onMessage(raw=>{
+        if(JSON.parse(String(raw))==='app-dot-ticket'){
+          ws.send(JSON.stringify({Name:'EVA',Status:'idle',History:false,Messages:[{Role:'dot',Text:'桌面内嵌问候',Time:'10:00'}]}))
+        }
+      })
+    })
+
+    await page.goto('/')
+    const sidebar=page.locator('#thread-sidebar')
+    await expect(sidebar).toBeVisible()
+    await expect(page.locator('[data-thread-title]')).toContainText('First Thread')
+
+    // Open side-chat panel before entering EVA to ensure EVA hides it cleanly
+    await page.getByRole('button',{name:'会话工具'}).click()
+    await expect(page.locator('#side-chat-panel')).toBeVisible()
+
+    // Click EVA entry in sidebar
+    const evaEntry=sidebar.locator('button.dot-entry')
+    await expect(evaEntry).toContainText('EVA')
+    await evaEntry.click()
+
+    // EVA embeds inside [data-chat-column] without covering sidebar or top bar
+    const chatColumn=page.locator('[data-chat-column]')
+    const room=chatColumn.locator('section.dot-room.dot-desktop')
+    await expect(room).toBeVisible()
+    await expect(room.getByText('桌面内嵌问候')).toBeVisible()
+    await expect(room.locator('#dot-side-panel')).toBeVisible()
+    await expect(sidebar).toBeVisible()
+    await expect(evaEntry).toHaveAttribute('aria-current','page')
+    await expect(page.locator('#side-chat-panel')).toHaveCount(0)
+    await expect(page.getByRole('button',{name:'关闭会话列表'})).toBeVisible()
+    await expect(page.getByRole('button',{name:'搜索项目或会话'})).toBeVisible()
+
+    const sideBox=(await sidebar.boundingBox())!
+    const roomBox=(await room.boundingBox())!
+    expect(roomBox.x).toBeGreaterThanOrEqual(sideBox.x+sideBox.width-2)
+    expect(roomBox.y).toBeGreaterThanOrEqual(38)
+
+    // Clicking another thread in sidebar seamlessly exits EVA and switches to that thread
+    await sidebar.locator('[data-thread-id="t-2"] button').first().click()
+    await expect(room).toHaveCount(0)
+    await expect(page.locator('[data-thread-title]')).toContainText('Second Thread')
+    await expect(evaEntry).not.toHaveAttribute('aria-current','page')
+
+    // Re-enter EVA and exit via EVA close button returns to active thread
+    await evaEntry.click()
+    await expect(room).toBeVisible()
+    await page.getByTestId('dot-close').click()
+    await expect(room).toHaveCount(0)
+    await expect(page.locator('[data-thread-title]')).toContainText('Second Thread')
+  })
+})

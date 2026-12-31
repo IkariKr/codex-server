@@ -125,10 +125,24 @@
 .fv-tabs > button:last-child {
   margin-left: auto;
 }
+.fv-toolbar {
+  position: relative;
+  z-index: 5;
+}
 .fv-toolbar span {
   direction: rtl;
   text-align: left;
   padding: 0 6px;
+}
+.fv-toolbar button[aria-expanded='true'] {
+  background: #1e293b;
+  color: #f8fafc;
+}
+.fv-menu-anchor {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
 }
 .fv-toggle {
   border: 1px solid #2c3748;
@@ -141,13 +155,21 @@
   border-radius: 7px;
   font-size: 14px;
 }
+.fv-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
 .fv-scroll,
-.fv-panel {
+.fv-panel,
+.fv-outline-list {
   overscroll-behavior: contain;
   overflow: auto;
 }
 .fv-scroll {
   flex: 1;
+  min-width: 0;
 }
 .fv-article {
   padding: 24px 20px 60px;
@@ -270,15 +292,368 @@
     padding: 34px 46px;
   }
 }
+@media (min-width: 1024px) {
+  .fv-sheet {
+    max-width: min(92vw, 1120px);
+    border-radius: 16px;
+  }
+  .fv-sheet > .fv-grip {
+    display: none;
+  }
+  .fv-sheet button {
+    min-width: 32px;
+    min-height: 32px;
+    gap: 7px;
+    border-radius: 8px;
+  }
+  .fv-sheet svg {
+    width: 16px;
+    height: 16px;
+  }
+  .fv-tabs {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .fv-toolbar,
+  .fv-search,
+  .fv-status {
+    padding: 5px 10px;
+    gap: 4px;
+    font-size: 13.5px;
+  }
+  .fv-tab {
+    border-radius: 10px;
+    padding-left: 10px;
+    font-size: 13px;
+  }
+  .fv-tab button {
+    min-width: 28px;
+    min-height: 30px;
+  }
+  .fv-toggle {
+    border-radius: 8px;
+  }
+  .fv-toggle button {
+    min-height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  .fv-search input {
+    padding: 4px 8px;
+    font-size: 14px;
+  }
+  .fv-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 20;
+    width: 212px;
+    max-height: calc(90dvh - 120px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px;
+    border-radius: 12px;
+    border: 1px solid #2c384b;
+    background: #151d2b;
+    color: #e2e8f0;
+    box-shadow: 0 8px 28px #0003;
+  }
+  .fv-menu button {
+    width: 100%;
+    justify-content: flex-start;
+    text-align: left;
+    min-height: 32px;
+    padding: 5px 10px;
+    gap: 9px;
+    border-radius: 8px;
+    font-size: 13.5px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .fv-menu button svg {
+    width: 15px;
+    height: 15px;
+  }
+  .fv-outline {
+    width: 252px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid #212b39;
+    background: #0e1420;
+    color: #e2e8f0;
+  }
+  .fv-outline-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: none;
+    padding: 6px 8px 6px 12px;
+    border-bottom: 1px solid #212b39;
+    color: #aebcd0;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .fv-outline-head button {
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: 7px;
+  }
+  .fv-outline-list {
+    flex: 1;
+    min-height: 0;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .fv-outline-list button {
+    width: 100%;
+    justify-content: flex-start;
+    align-items: flex-start;
+    text-align: left;
+    min-height: 30px;
+    padding: 5px 8px;
+    padding-inline-start: calc(10px + var(--fv-depth, 0) * 12px);
+    border-radius: 7px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #cbd5e1;
+    overflow-wrap: anywhere;
+  }
+  .fv-outline-list button[aria-current='location'] {
+    background: #1e293b;
+    color: #f8fafc;
+    font-weight: 500;
+  }
+  .fv-outline-empty {
+    margin: 0;
+    padding: 12px 10px;
+    font-size: 13px;
+    color: #94a3b8;
+  }
+}
+
+/* Theme adaptation: non-default palettes, light mode, OLED, and high contrast. */
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop,
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-cover {
+  color: var(--theme-fg);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-sheet {
+  background: var(--theme-bg);
+  border-color: var(--theme-border);
+  color: var(--theme-fg);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-panel,
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-sheet .fv-menu {
+  background: var(--theme-card);
+  border-color: var(--theme-border);
+  color: var(--theme-fg);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-sheet .fv-outline {
+  background: var(--theme-panel);
+  border-color: var(--theme-border);
+  color: var(--theme-fg);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced)
+  .fv-backdrop
+  :is(.fv-tabs, .fv-toolbar, .fv-search, .fv-status, .fv-outline-head, .fv-panel p, .fv-outline-empty) {
+  color: var(--theme-muted);
+  border-color: var(--theme-border);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-tab {
+  background: var(--theme-panel);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-toggle {
+  border-color: var(--theme-border);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced)
+  .fv-backdrop
+  :is(
+    .fv-tab[aria-selected='true'],
+    .fv-toggle button[aria-pressed='true'],
+    .fv-toolbar button[aria-expanded='true'],
+    .fv-outline-list button[aria-current='location']
+  ) {
+  background: var(--theme-card);
+  color: var(--theme-fg);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-tab b {
+  color: var(--theme-accent);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced)
+  .fv-backdrop
+  .fv-article
+  :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--theme-fg);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-outline-list button {
+  color: var(--theme-muted);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-source > pre {
+  background: var(--theme-panel);
+  color: var(--theme-muted);
+  border-right-color: var(--theme-border);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced)
+  .fv-backdrop
+  .fv-sheet
+  button:not(:disabled):is(:hover, :active) {
+  background: color-mix(in srgb, var(--theme-fg) 10%, transparent);
+  color: var(--theme-fg);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-sheet button:focus-visible {
+  outline-color: var(--theme-accent);
+}
+html:is([data-palette]:not([data-palette='codex']), .contrast-enhanced) .fv-backdrop .fv-toast {
+  background: var(--theme-card);
+  color: var(--theme-fg);
+  border: 1px solid var(--theme-border);
+}
+
+html.light .fv-backdrop .fv-sheet {
+  color-scheme: light;
+}
+html.light .fv-backdrop .fv-panel,
+html.light .fv-backdrop .fv-sheet .fv-menu {
+  background: var(--theme-bg, #ffffff);
+  box-shadow: 0 8px 28px #0003;
+}
+html.light .fv-backdrop .fv-grip:before {
+  background: color-mix(in srgb, var(--theme-fg, #182437) 32%, transparent);
+}
+html.light .fv-backdrop .fv-toast {
+  background: var(--theme-fg, #182437);
+  color: var(--theme-bg, #f8fafc);
+  border-color: transparent;
+}
+html.light .fv-backdrop .fv-sheet mark.fv-current {
+  outline-color: var(--theme-fg, #0f172a);
+}
+html.light .fv-backdrop .fv-source :is(.hljs-keyword, .hljs-selector-tag, .hljs-meta, .hljs-doctag, .hljs-regexp) {
+  color: #7835a8;
+}
+html.light
+  .fv-backdrop
+  .fv-source
+  :is(.hljs-title, .hljs-name, .hljs-attr, .hljs-attribute, .hljs-built_in, .hljs-type, .hljs-selector-class) {
+  color: #055ba8;
+}
+html.light .fv-backdrop .fv-source :is(.hljs-string, .hljs-addition, .hljs-template-tag) {
+  color: #126842;
+}
+html.light .fv-backdrop .fv-source :is(.hljs-number, .hljs-literal, .hljs-variable, .hljs-symbol, .hljs-deletion) {
+  color: #984500;
+}
+html.light .fv-backdrop .fv-source :is(.hljs-comment, .hljs-quote) {
+  color: #606974;
+}
+
+/* Override OLED rules from theme.css L287-306 with higher specificity for desktop menu & outline. */
+html[data-palette='oled'] .fv-backdrop .fv-sheet {
+  background: var(--theme-panel);
+  border-color: var(--theme-border);
+  color: var(--theme-fg);
+}
+html[data-palette='oled'] .fv-backdrop .fv-sheet .fv-menu {
+  background: var(--theme-card);
+  border-color: var(--theme-border);
+  color: var(--theme-fg);
+  box-shadow: 0 8px 28px #0003;
+}
+html[data-palette='oled'] .fv-backdrop .fv-sheet .fv-outline {
+  background: var(--theme-panel);
+  border-left-color: var(--theme-border);
+  color: var(--theme-fg);
+}
+html[data-palette='oled'] .fv-backdrop .fv-sheet .fv-outline-head,
+html[data-palette='oled'] .fv-backdrop .fv-sheet .fv-outline-empty {
+  color: var(--theme-muted);
+  border-bottom-color: var(--theme-border);
+}
+html[data-palette='oled'] .fv-backdrop .fv-sheet .fv-outline-list button {
+  color: var(--theme-muted);
+}
+html[data-palette='oled'] .fv-backdrop .fv-sheet .fv-toolbar button[aria-expanded='true'],
+html[data-palette='oled'] .fv-backdrop .fv-sheet .fv-outline-list button[aria-current='location'] {
+  background: var(--theme-border);
+  color: var(--theme-fg);
+}
+html[data-palette='oled'] .fv-backdrop .fv-sheet .fv-menu button:not(:disabled):is(:hover, :active, :focus-visible),
+html[data-palette='oled'] .fv-backdrop .fv-sheet .fv-outline-list button:not(:disabled):is(:hover, :active) {
+  background: var(--theme-border);
+  color: var(--theme-fg);
+}
+
+/* High-contrast mode: ensure strong borders and >7:1 hover/active contrast even on OLED. */
+html.contrast-enhanced .fv-backdrop .fv-sheet,
+html.contrast-enhanced .fv-backdrop .fv-sheet .fv-menu,
+html.contrast-enhanced .fv-backdrop .fv-sheet .fv-outline,
+html.contrast-enhanced .fv-backdrop .fv-panel {
+  border-color: var(--theme-border);
+}
+html.contrast-enhanced .fv-backdrop .fv-sheet .fv-menu {
+  background: var(--theme-panel);
+  color: var(--theme-fg);
+}
+html.contrast-enhanced .fv-backdrop .fv-sheet button:focus-visible {
+  outline: 2px solid var(--theme-fg);
+  outline-offset: -2px;
+}
+html[data-palette='oled'].contrast-enhanced
+  .fv-backdrop
+  .fv-sheet
+  :is(
+    .fv-tab[aria-selected='true'],
+    .fv-toggle button[aria-pressed='true'],
+    .fv-toolbar button[aria-expanded='true'],
+    .fv-outline-list button[aria-current='location']
+  ),
+html[data-palette='oled'].contrast-enhanced
+  .fv-backdrop
+  .fv-sheet
+  button:not(:disabled):is(:hover, :active),
+html[data-palette='oled'].contrast-enhanced
+  .fv-backdrop
+  .fv-sheet
+  .fv-menu
+  button:not(:disabled):is(:hover, :active, :focus-visible),
+html[data-palette='oled'].contrast-enhanced
+  .fv-backdrop
+  .fv-sheet
+  .fv-outline-list
+  button:not(:disabled):is(:hover, :active) {
+  background: var(--theme-card);
+  color: var(--theme-fg);
+  box-shadow: inset 0 0 0 1px var(--theme-border);
+}
+html[data-palette='oled'].contrast-enhanced .fv-backdrop .fv-sheet .fv-toast {
+  background: var(--theme-fg);
+  color: var(--theme-bg);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .fv-sheet,
   .fv-panel {
     animation: fv-show 0.19s ease-out;
   }
+  .fv-menu {
+    animation: fv-menu-show 0.12s ease-out;
+    transform-origin: top right;
+  }
   @keyframes fv-show {
     from {
       transform: translateY(60%);
       opacity: 0.4;
+    }
+  }
+  @keyframes fv-menu-show {
+    from {
+      transform: translateY(-4px) scale(0.97);
+      opacity: 0;
     }
   }
 }
@@ -287,6 +662,7 @@
   body:has(.fv-sheet),
   .fv-backdrop,
   .fv-sheet,
+  .fv-body,
   .fv-scroll,
   .fv-source,
   .fv-article table {
@@ -302,7 +678,8 @@
     border: 0 !important;
   }
   body:has(.fv-sheet) > :not(.fv-backdrop),
-  .fv-sheet > :not(.fv-scroll),
+  .fv-sheet > :not(.fv-body),
+  .fv-body > :not(.fv-scroll),
   .fv-source > pre {
     display: none !important;
   }

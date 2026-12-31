@@ -82,17 +82,17 @@ export function DotAutomations({list,activity=false,files=false,onSelect}: {list
   const loading=!items && !error
 
   const attachments=files?items?.flatMap(row=>(row.files??[]).map(file=>({row,file}))):[]
-  return <section className="mt-4" aria-label={heading} aria-busy={busy}>
+  return <section className="dot-list mt-4" aria-label={heading} aria-busy={busy}>
     {loading && (activity?<DotSkeleton/>:<p role="status">{t('dot.tasksLoading')}</p>)}
     {error && <p role="alert">{error}</p>}
     {!files && items?.length===0 && <p>{t(activity?'dot.noActivity':'dot.tasksNone')}</p>}
      {files && attachments?.length===0 && <p>{t('dot.emptyFiles')}</p>}
-    {files?attachments?.map(({row,file},i)=><button key={i} onClick={()=>onSelect?.(row.id)} className="flex w-full items-center gap-3 border-b border-white/10 py-4 text-left">
+    {files?attachments?.map(({row,file},i)=><button key={i} onClick={()=>onSelect?.(row.id)} className="dot-list-row flex w-full items-center gap-3 border-b border-white/10 py-4 text-left">
       <FileText className="shrink-0" size={20}/><span className="min-w-0 break-all">{file}<small className="block truncate text-neutral-400">{row.title}</small></span>
-    </button>):activity?<Activity onSelect={onSelect} rows={items??[]}/>:items?.map(item=><div key={item.id} className="border-b border-white/10 last:border-0 py-4 [overflow-wrap:anywhere]">
+    </button>):activity?<Activity onSelect={onSelect} rows={items??[]}/>:items?.map(item=><div key={item.id} className="dot-automation-row border-b border-white/10 last:border-0 py-4 [overflow-wrap:anywhere]">
       <div>{item.title}</div>
       <div className="mt-1 text-sm text-neutral-400">
-        <span className={item.enabled?'text-sky-300':'text-neutral-400'}>{statusText(item.status)}</span>
+        <span className={item.enabled?'dot-status-active text-sky-300':'text-neutral-400'}>{statusText(item.status)}</span>
         {item.schedule && item.schedule!==item.status && ' · '+item.schedule}
       </div>
     </div>)}
@@ -130,14 +130,14 @@ function Activity({rows,onSelect}:{rows:Automation[],onSelect?:(id:string)=>void
     groups.set(day,group)
   }
   return <>{Array.from(groups,([day,items])=><div key={day}>
-    {day&&<h3 className="mt-5 flex h-9 items-center text-sm font-semibold text-neutral-400">{day}</h3>}
+    {day&&<h3 className="dot-activity-day mt-5 flex h-9 items-center text-sm font-semibold text-neutral-400">{day}</h3>}
     {items.map(row=><button key={row.id} data-topic-id={row.id} onClick={()=>onSelect?.(row.id)}
-      className="flex w-full items-center gap-3 border-b border-white/10 py-3 text-left last:border-0 [overflow-wrap:anywhere] active:bg-white/5">
-        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10 text-xl">{row.emoji||'📋'}</span>
+      className="dot-list-row dot-activity-row flex w-full items-center gap-3 border-b border-white/10 py-3 text-left last:border-0 [overflow-wrap:anywhere] active:bg-white/5">
+        <span aria-hidden className="dot-activity-icon grid size-10 shrink-0 place-items-center rounded-xl bg-white/10 text-xl">{row.emoji||'📋'}</span>
         <span className="min-w-0">
           <span className="block font-semibold">{row.title}</span>
           <span className="mt-0.5 line-clamp-2 text-sm text-neutral-400">
-            <span className={row.status==='needs_attention'?'text-orange-400':row.status==='in_progress'?'text-sky-300':''}>{statusText(row.status)}</span>
+            <span className={row.status==='needs_attention'?'dot-status-attention text-orange-400':row.status==='in_progress'?'dot-status-active text-sky-300':''}>{statusText(row.status)}</span>
             {row.description&&' · '+row.description}
           </span>
         </span>
@@ -146,14 +146,14 @@ function Activity({rows,onSelect}:{rows:Automation[],onSelect?:(id:string)=>void
 }
 
 export function DotSkeleton(){
-  return <div role="status" aria-label={t('dot.detailLoading')} className="space-y-6 py-4 motion-safe:animate-pulse">
+  return <div role="status" aria-label={t('dot.detailLoading')} className="dot-skeleton space-y-6 py-4 motion-safe:animate-pulse">
     {[0,1,2].map(i=><div key={i} className="flex flex-row-reverse items-center gap-4" aria-hidden>
       <div className="flex-1 space-y-2">
-        <div className="h-3 w-2/3 rounded bg-white/15"/>
-        <div className="h-3 rounded bg-white/10"/>
-        <div className="h-3 w-4/5 rounded bg-white/10"/>
+        <div className="dot-skeleton-bar h-3 w-2/3 rounded bg-white/15"/>
+        <div className="dot-skeleton-bar h-3 rounded bg-white/10"/>
+        <div className="dot-skeleton-bar h-3 w-4/5 rounded bg-white/10"/>
       </div>
-      <div className="size-10 rounded-xl bg-white/10"/>
+      <div className="dot-skeleton-icon size-10 rounded-xl bg-white/10"/>
     </div>)}
   </div>
 }

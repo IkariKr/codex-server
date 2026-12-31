@@ -1,5 +1,14 @@
 import { t } from '../i18n.ts';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -33,6 +42,33 @@ type Props = { threadId: string; initial: FileTarget; onClose: () => void };
 const markdown = (name: string) => /\.(md|markdown|mdown)$/i.test(name);
 const message = (e: unknown) => (e instanceof Error ? e.message : t('files.failed'));
 const selector = 'h1,h2,h3,h4,h5,h6';
+const DESKTOP_MEDIA = '(min-width: 1024px)';
+
+function useDesktop() {
+  const [desktop, setDesktop] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(DESKTOP_MEDIA).matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(DESKTOP_MEDIA);
+    const onChange = (e: MediaQueryListEvent) => setDesktop(e.matches);
+    setDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return desktop;
+}
+
+function prefersReducedMotion() {
+  if (typeof window === 'undefined') return false;
+  return (
+    document.documentElement.classList.contains('still') ||
+    (typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  );
+}
 
 function Grip({ close }: { close: () => void }) {
   const start = useRef(0);
@@ -95,11 +131,15 @@ function highlighted(doc: Doc) {
 }
 
 export function FileViewer({ threadId, initial, onClose }: Props) {
+  const desktop = useDesktop();
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [current, setCurrent] = useState('');
   const tab = tabs.find((t) => t.doc.path === current);
   const doc = tab?.doc;
-  const [panel, setPanel] = useState<Panel>();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [headings, setHeadings] = useState<HTMLElement[]>([]);
+  const [activeHeading, setActiveHeading] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
@@ -109,9 +149,14 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
   const [jump, setJump] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const outlineButtonRef = useRef<HTMLButtonElement>(null);
   const positions = useRef(new Map<string, [number, number]>());
   const sequence = useRef(0);
   const closedDuringRead = useRef(new Set<string>());
+  const menuId = useId();
+  const outlineId = useId();
   const html = useMemo(
     () => (doc && !tab?.raw ? renderSafeMarkdown(doc.content ?? '') : undefined),
     [doc, tab?.raw],
@@ -129,16 +174,31 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
         : '',
     [doc, tab?.raw],
   );
+  const outlineVisible = outlineOpen && Boolean(html);
 
-  function hidePanel() {
-    setPanel(undefined);
+  function closeMenu(restoreFocus = false) {
+    setMenuOpen(false);
+    if (restoreFocus && desktop) {
+      moreButtonRef.current?.focus({ preventScroll: true });
+    }
+  }
+  function closeOutline(restoreFocus = false) {
+    setOutlineOpen(false);
+    if (restoreFocus && desktop) {
+      outlineButtonRef.current?.focus({ preventScroll: true });
+    }
+  }
+  function hideOverlays(keepDesktopOutline = false) {
+    setMenuOpen(false);
+    if (!keepDesktopOutline || !desktop) setOutlineOpen(false);
     setQuery(null);
   }
   function select(path: string) {
     sequence.current++;
     setBusy(false);
     setError('');
-    hidePanel();
+    hideOverlays(true);
+    setActiveHeading(null);
     setCurrent(path);
   }
   function update(change: Partial<Tab>) {
@@ -147,7 +207,7 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
   async function open(target: FileTarget, refresh = false) {
     const token = ++sequence.current;
     closedDuringRead.current.clear();
-    hidePanel();
+    hideOverlays(refresh);
     setBusy(true);
     setError('');
     try {
@@ -183,12 +243,22 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
     if (current === path) select(rest[rest.length - 1].doc.path);
     positions.current.delete(path);
   }
-  function perform(action: () => Promise<void>, success: string) {
-    hidePanel();
+  function perform(action: () => Promise<void>, success: string, restoreMenuFocus = false) {
+    if (desktop) {
+      closeMenu(restoreMenuFocus);
+    } else {
+      hideOverlays(false);
+    }
     action()
       .then(() => setToast(success))
       .catch((e) => setError(message(e)));
   }
+  useEffect(() => {
+    if (doc && !html && outlineOpen) setOutlineOpen(false);
+  }, [doc, html, outlineOpen]);
+  useEffect(() => {
+    setActiveHeading(null);
+  }, [current, doc, tab?.raw]);
   useEffect(() => {
     if (toast) {
       const timer = setTimeout(() => setToast(''), 2200);
@@ -202,10 +272,49 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
     };
   }, [threadId, initial]);
 
+  // Close desktop dropdown when clicking outside the menu and its trigger button.
+  useEffect(() => {
+    if (!desktop || !menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        (menuRef.current?.contains(target) || moreButtonRef.current?.contains(target))
+      ) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [desktop, menuOpen]);
+
+  // Focus first enabled action when opening the desktop dropdown menu.
+  useLayoutEffect(() => {
+    if (!desktop || !menuOpen) return;
+    menuRef.current
+      ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+      ?.focus({ preventScroll: true });
+  }, [desktop, menuOpen]);
+
   const overlay = useRef(false);
-  overlay.current = !!panel || query !== null;
+  overlay.current = menuOpen || outlineVisible || query !== null;
   const dismiss = useRef(onClose);
-  dismiss.current = panel || query !== null ? hidePanel : onClose;
+  dismiss.current = () => {
+    if (menuOpen) {
+      closeMenu(true);
+      return;
+    }
+    if (query !== null) {
+      setQuery(null);
+      return;
+    }
+    if (outlineVisible) {
+      closeOutline(true);
+      return;
+    }
+    onClose();
+  };
   useEffect(() => {
     const root = document.getElementById('root');
     const previous = document.activeElement;
@@ -217,7 +326,8 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
       dismiss.current();
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.isComposing) {
+        e.preventDefault();
         e.stopPropagation();
         dismiss.current();
       }
@@ -260,6 +370,13 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
       target?.scrollIntoView({ block: 'start' });
     }
   }, [jump]);
+  useLayoutEffect(() => {
+    if (!outlineVisible) {
+      setHeadings([]);
+      return;
+    }
+    setHeadings(Array.from(content.current?.querySelectorAll<HTMLElement>(selector) ?? []));
+  }, [outlineVisible, html, current, doc, tab?.raw]);
 
   useLayoutEffect(() => {
     const el = content.current;
@@ -309,8 +426,132 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
   }, [match, count, query, doc, tab?.raw]);
 
   const text = doc?.kind === 'text';
-  const headings =
-    panel === 'outline' ? Array.from(content.current?.querySelectorAll(selector) ?? []) : [];
+  const minHeadingLevel = useMemo(
+    () =>
+      headings.reduce((min, h) => {
+        const level = Number(h.tagName[1]) || 1;
+        return Math.min(min, level);
+      }, 6),
+    [headings],
+  );
+  const mobilePanel: Panel | undefined = !desktop
+    ? menuOpen
+      ? 'menu'
+      : outlineVisible
+        ? 'outline'
+        : undefined
+    : undefined;
+
+  function handleMenuKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!desktop) return;
+    if (e.key === 'Tab') {
+      setMenuOpen(false);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const items = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'),
+    );
+    if (!items.length) return;
+    e.preventDefault();
+    if (e.key === 'Home') {
+      items[0].focus();
+      return;
+    }
+    if (e.key === 'End') {
+      items[items.length - 1].focus();
+      return;
+    }
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const delta = e.key === 'ArrowDown' ? 1 : -1;
+    const nextIndex = index === -1 ? (delta > 0 ? 0 : items.length - 1) : (index + delta + items.length) % items.length;
+    items[nextIndex].focus();
+  }
+
+  function jumpToHeading(heading: HTMLElement, index: number) {
+    setActiveHeading(index);
+    heading.scrollIntoView({
+      block: 'start',
+      behavior: desktop && !prefersReducedMotion() ? 'smooth' : 'auto',
+    });
+    if (!desktop) setOutlineOpen(false);
+  }
+
+  function renderMenuItems(isDesktopMenu: boolean) {
+    if (!doc) return null;
+    const role = isDesktopMenu ? 'menuitem' : undefined;
+    return (
+      <>
+        <button
+          type="button"
+          role={role}
+          disabled={!text}
+          onClick={() => perform(() => copyText(doc.content ?? ''), t('files.copiedContent'), true)}
+        >
+          <Copy />
+          {t('files.content')}
+        </button>
+        <button
+          type="button"
+          role={role}
+          onClick={() => perform(() => saveFile(threadId, current, doc.name), t('files.downloaded'), true)}
+        >
+          <Download />
+          {t('files.download')}
+        </button>
+        <button
+          type="button"
+          role={role}
+          onClick={() => perform(() => copyText(current), t('files.copiedPath'), true)}
+        >
+          <Files />
+          {t('files.path')}
+        </button>
+        <button
+          type="button"
+          role={role}
+          disabled={!text}
+          onClick={() => {
+            if (desktop) closeMenu(true);
+            else hideOverlays(false);
+            requestAnimationFrame(() => {
+              if (typeof window.print === 'function') window.print();
+              else setError(t('files.print'));
+            });
+          }}
+        >
+          <FileText />
+          {t('files.pdf')}
+        </button>
+        <button
+          type="button"
+          role={role}
+          disabled={!text}
+          onClick={() => {
+            closeMenu(false);
+            setQuery('');
+          }}
+        >
+          <Search />
+          {t('files.search')}
+        </button>
+        <button
+          type="button"
+          role={role}
+          disabled={!text}
+          onClick={() => {
+            if (desktop) closeMenu(true);
+            else hideOverlays(false);
+            update({ rtl: !tab?.rtl });
+          }}
+        >
+          <Pilcrow />
+          {t('files.direction', { dir: tab?.rtl ? 'LTR' : 'RTL' })}
+        </button>
+      </>
+    );
+  }
+
   return createPortal(
     <div
       className="fv-backdrop"
@@ -325,17 +566,21 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
           <div className="fv-strip">
             {tabs.map((entry) => (
               <div key={entry.doc.path} className="fv-tab" aria-selected={current === entry.doc.path}>
-                <button title={entry.doc.path} onClick={() => select(entry.doc.path)}>
+                <button type="button" title={entry.doc.path} onClick={() => select(entry.doc.path)}>
                   {markdown(entry.doc.name) ? <b>M↓</b> : <FileCode />}
                   <span>{entry.doc.name}</span>
                 </button>
-                <button aria-label={t('files.closeTab', { name: entry.doc.name })} onClick={() => closeTab(entry.doc.path)}>
+                <button
+                  type="button"
+                  aria-label={t('files.closeTab', { name: entry.doc.name })}
+                  onClick={() => closeTab(entry.doc.path)}
+                >
                   <X />
                 </button>
               </div>
             ))}
           </div>
-          <button title={t('files.closePreview')} onClick={onClose}>
+          <button type="button" title={t('files.closePreview')} aria-label={t('files.closePreview')} onClick={onClose}>
             <X />
           </button>
         </div>
@@ -346,6 +591,7 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
               <div className="fv-toggle">
                 {[t('files.preview'), t('files.raw')].map((label, i) => (
                   <button
+                    type="button"
                     key={label}
                     aria-pressed={tab?.raw === !!i}
                     onClick={() => update({ raw: !!i })}
@@ -355,13 +601,62 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
                 ))}
               </div>
             )}
-            <button title={t('files.more')} onClick={() => setPanel('menu')}>
-              <EllipsisVertical />
-            </button>
-            <button title={t('files.refresh')} onClick={() => void open({ path: current }, true)}>
+            <div className="fv-menu-anchor">
+              <button
+                ref={moreButtonRef}
+                type="button"
+                title={t('files.more')}
+                aria-label={t('files.more')}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                aria-controls={desktop && menuOpen ? menuId : undefined}
+                onKeyDown={(e) => {
+                  if (desktop && !menuOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                    e.preventDefault();
+                    setMenuOpen(true);
+                  }
+                }}
+                onClick={() => {
+                  if (!desktop) setOutlineOpen(false);
+                  setMenuOpen((v) => !v);
+                }}
+              >
+                <EllipsisVertical />
+              </button>
+              {desktop && menuOpen && (
+                <div
+                  ref={menuRef}
+                  id={menuId}
+                  role="menu"
+                  aria-label={t('files.more')}
+                  className="fv-menu"
+                  onKeyDown={handleMenuKeyDown}
+                >
+                  {renderMenuItems(true)}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              title={t('files.refresh')}
+              aria-label={t('files.refresh')}
+              onClick={() => void open({ path: current }, true)}
+            >
               <RotateCw />
             </button>
-            <button title={t('files.outline')} disabled={!html} onClick={() => setPanel('outline')}>
+            <button
+              ref={outlineButtonRef}
+              type="button"
+              title={t('files.outline')}
+              aria-label={t('files.outline')}
+              aria-expanded={outlineVisible}
+              aria-controls={desktop && outlineVisible ? outlineId : undefined}
+              disabled={!html}
+              onClick={() => {
+                if (!desktop) setMenuOpen(false);
+                setOutlineOpen((v) => !v);
+              }}
+            >
               <List />
             </button>
           </div>
@@ -370,7 +665,7 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
         {error && (
           <div role="alert" className="fv-status">
             {error}
-            <button onClick={() => setError('')}>
+            <button type="button" aria-label={t('files.close')} onClick={() => setError('')}>
               <X />
             </button>
           </div>
@@ -382,70 +677,131 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
               placeholder={t('files.find')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && count > 0) {
+                  e.preventDefault();
+                  setMatch((m) => (e.shiftKey ? (m + count - 1) % count : (m + 1) % count));
+                }
+              }}
             />
             <small>
               {count ? match + 1 : 0}/{count}
               {count === 2000 ? '+' : ''}
             </small>
             <button
+              type="button"
               disabled={!count}
               title={t('files.prev')}
+              aria-label={t('files.prev')}
               onClick={() => setMatch((match + count - 1) % count)}
             >
               <ArrowUp />
             </button>
-            <button disabled={!count} title={t('files.next')} onClick={() => setMatch((match + 1) % count)}>
+            <button
+              type="button"
+              disabled={!count}
+              title={t('files.next')}
+              aria-label={t('files.next')}
+              onClick={() => setMatch((match + 1) % count)}
+            >
               <ArrowDown />
             </button>
-            <button title={t('files.closeSearch')} onClick={hidePanel}>
+            <button
+              type="button"
+              title={t('files.closeSearch')}
+              aria-label={t('files.closeSearch')}
+              onClick={() => setQuery(null)}
+            >
               <X />
             </button>
           </div>
         )}
-        <div
-          className="fv-scroll"
-          ref={scroll}
-          onScroll={(e) =>
-            positions.current.set(current, [e.currentTarget.scrollLeft, e.currentTarget.scrollTop])
-          }
-        >
-          {text &&
-            (tab?.raw ? (
-              <div className="fv-source">
-                <pre aria-hidden>{numbers}</pre>
-                <div ref={content} dir={tab?.rtl ? 'rtl' : 'ltr'}>
-                  {code === undefined ? (
-                    <pre>{doc.content}</pre>
-                  ) : (
-                    <pre dangerouslySetInnerHTML={codeMarkup} />
-                  )}
+        <div className="fv-body">
+          <div
+            className="fv-scroll"
+            ref={scroll}
+            onScroll={(e) =>
+              positions.current.set(current, [e.currentTarget.scrollLeft, e.currentTarget.scrollTop])
+            }
+          >
+            {text &&
+              (tab?.raw ? (
+                <div className="fv-source">
+                  <pre aria-hidden>{numbers}</pre>
+                  <div ref={content} dir={tab?.rtl ? 'rtl' : 'ltr'}>
+                    {code === undefined ? (
+                      <pre>{doc.content}</pre>
+                    ) : (
+                      <pre dangerouslySetInnerHTML={codeMarkup} />
+                    )}
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div
-                className="prose-codex fv-article"
-                dir={tab?.rtl ? 'rtl' : 'ltr'}
-                ref={content}
-                onClick={(e) => fileClick(e, (t) => void open(t), current)}
-                dangerouslySetInnerHTML={articleMarkup}
+              ) : (
+                <div
+                  className="prose-codex fv-article"
+                  dir={tab?.rtl ? 'rtl' : 'ltr'}
+                  ref={content}
+                  onClick={(e) => fileClick(e, (t) => void open(t), current)}
+                  dangerouslySetInnerHTML={articleMarkup}
+                />
+              ))}
+            {doc?.kind === 'image' && (
+              <ImagePreview
+                key={current}
+                threadId={threadId}
+                path={current}
+                close={() => closeTab(current)}
               />
-            ))}
-          {doc?.kind === 'image' && (
-            <ImagePreview
-              key={current}
-              threadId={threadId}
-              path={current}
-              close={() => closeTab(current)}
-            />
-          )}
-          {doc?.kind === 'download' && (
-            <div className="fv-article">
-              {t('files.unsupported', { size: (doc.size / 1048576).toFixed(2) })}
-              <button onClick={() => perform(() => saveFile(threadId, current, doc.name), t('files.downloaded'))}>
-                <Download />
-                {t('files.download')}
-              </button>
-            </div>
+            )}
+            {doc?.kind === 'download' && (
+              <div className="fv-article">
+                {t('files.unsupported', { size: (doc.size / 1048576).toFixed(2) })}
+                <button
+                  type="button"
+                  onClick={() => perform(() => saveFile(threadId, current, doc.name), t('files.downloaded'))}
+                >
+                  <Download />
+                  {t('files.download')}
+                </button>
+              </div>
+            )}
+          </div>
+          {desktop && outlineVisible && (
+            <aside id={outlineId} className="fv-outline" aria-label={t('files.outline')}>
+              <div className="fv-outline-head">
+                <span>{t('files.outline')}</span>
+                <button
+                  type="button"
+                  title={t('files.close')}
+                  aria-label={t('files.close')}
+                  onClick={() => closeOutline(true)}
+                >
+                  <X />
+                </button>
+              </div>
+              <div className="fv-outline-list">
+                {headings.length ? (
+                  headings.map((h, i) => {
+                    const level = Number(h.tagName[1]) || 1;
+                    const depth = Math.max(0, level - minHeadingLevel);
+                    return (
+                      <button
+                        type="button"
+                        key={i}
+                        title={h.textContent || undefined}
+                        aria-current={activeHeading === i ? 'location' : undefined}
+                        style={{ '--fv-depth': depth } as CSSProperties}
+                        onClick={() => jumpToHeading(h, i)}
+                      >
+                        {h.textContent}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <p className="fv-outline-empty">{t('files.empty')}</p>
+                )}
+              </div>
+            </aside>
           )}
         </div>
         {toast && (
@@ -453,79 +809,32 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
             {toast}
           </div>
         )}
-        {panel && (
+        {mobilePanel && (
           <div
             className="fv-cover"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setPanel(undefined);
+              if (e.target === e.currentTarget) {
+                setMenuOpen(false);
+                setOutlineOpen(false);
+              }
             }}
           >
             <div className="fv-panel">
-              <Grip close={() => setPanel(undefined)} />
-              {panel === 'menu' && doc && (
-                <>
-                  <button
-                    disabled={!text}
-                    onClick={() => perform(() => copyText(doc.content ?? ''), t('files.copiedContent'))}
-                  >
-                    <Copy />
-                    {t('files.content')}
-                  </button>
-                  <button
-                    onClick={() => perform(() => saveFile(threadId, current, doc.name), t('files.downloaded'))}
-                  >
-                    <Download />
-                    {t('files.download')}
-                  </button>
-                  <button onClick={() => perform(() => copyText(current), t('files.copiedPath'))}>
-                    <Files />
-                    {t('files.path')}
-                  </button>
-                  <button
-                    disabled={!text}
-                    onClick={() => {
-                      hidePanel();
-                      requestAnimationFrame(() => {
-                        if (typeof window.print === 'function') window.print();
-                        else setError(t('files.print'));
-                      });
-                    }}
-                  >
-                    <FileText />
-                    {t('files.pdf')}
-                  </button>
-                  <button
-                    disabled={!text}
-                    onClick={() => {
-                      setPanel(undefined);
-                      setQuery('');
-                    }}
-                  >
-                    <Search />
-                    {t('files.search')}
-                  </button>
-                  <button
-                    disabled={!text}
-                    onClick={() => {
-                      hidePanel();
-                      update({ rtl: !tab?.rtl });
-                    }}
-                  >
-                    <Pilcrow />
-                    {t('files.direction', { dir: tab?.rtl ? 'LTR' : 'RTL' })}
-                  </button>
-                </>
-              )}
-              {panel === 'outline' &&
+              <Grip
+                close={() => {
+                  setMenuOpen(false);
+                  setOutlineOpen(false);
+                }}
+              />
+              {mobilePanel === 'menu' && renderMenuItems(false)}
+              {mobilePanel === 'outline' &&
                 (headings.length ? (
                   headings.map((h, i) => (
                     <button
+                      type="button"
                       key={i}
                       style={{ paddingInlineStart: Number(h.tagName[1]) * 16 }}
-                      onClick={() => {
-                        h.scrollIntoView({ block: 'start' });
-                        setPanel(undefined);
-                      }}
+                      onClick={() => jumpToHeading(h, i)}
                     >
                       {h.textContent}
                     </button>
@@ -533,7 +842,6 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
                 ) : (
                   <p>{t('files.empty')}</p>
                 ))}
-
             </div>
           </div>
         )}

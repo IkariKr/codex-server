@@ -39,7 +39,8 @@ import { folderLabel } from './utils/markdown';
 
 import { changePin, readPins } from './pins';
 import type { QuoteAction } from './components/SelectionActions';
-import { ChatTools } from './components/ChatTools';
+import { ChatTools, ChatToolsTrigger } from './components/ChatTools';
+import { DotWorkspace, useDotSession } from './components/DotEntry';
 import { ThreadMenu } from './components/ThreadMenu';
 
 type Receipt = {revision:string; firstUnread:unknown};
@@ -117,6 +118,10 @@ export function App() {
 
   const mainQuote = useRef<QuoteAction>(null);
   const sideQuote = useRef<QuoteAction>(null);
+  const [sideChatOpen, setSideChatOpen] = useState(false);
+  const sideChatTriggerRef = useRef<HTMLButtonElement>(null);
+  const dot = useDotSession(authState === 'ready');
+  const returnToDotRef = useRef<(() => void) | null>(null);
   const draftId = useRef(0);
   const [drafts, setDrafts] = useState<LocalDraft[]>([]);
   const pending = useMemo(() => remainingDrafts(drafts, turnsByThread), [drafts, turnsByThread]);
@@ -648,6 +653,8 @@ export function App() {
   const handleSelectThread = async (threadId: string) => {
     startup.current = false;
     setLanding('ready');
+    returnToDotRef.current = null;
+    dot.setOpen(false);
     setActiveThreadId(threadId);
     if (clientRef.current) {
       if (activeThreadRef.current !== threadId || !turnsByThread[threadId] || historyStatus[threadId] === 'error') {
@@ -660,6 +667,8 @@ export function App() {
   const handleNewThread = async (cwd: string) => {
     startup.current = false;
     setLanding('ready');
+    returnToDotRef.current = null;
+    dot.setOpen(false);
     const client = clientRef.current;
     if (!client) return;
     try {
@@ -684,40 +693,72 @@ export function App() {
     }
   };
 
-  const handleArchiveThread = async (threadId: string, unarchive = false) => {
+  const handleArchiveThread = async (threadId: string, unarchive?: boolean) => {
     const client = clientRef.current;
-    if (!client) return;
-    try {
-      await client.rpc(unarchive ? 'thread/unarchive' : 'thread/archive', { threadId });
-      await loadThreadsAndModels(client);
-      if (!unarchive && activeThreadId === threadId) {
-        if (lastThread() === threadId) rememberThread(null);
-        setSidebarOpen(true);
-        setActiveThreadId(null);
-      }
-    } catch (err) {
-      alert(err instanceof Error ? err.message : tr('core.archiveError'));
+    if (!client) throw new Error(tr('core.offline'));
+    const shouldUnarchive = unarchive ?? archivedRef.current.some((t) => t.id === threadId);
+    await client.rpc(shouldUnarchive ? 'thread/unarchive' : 'thread/archive', { threadId });
+    await loadThreadsAndModels(client);
+    if (!shouldUnarchive && activeThreadRef.current === threadId) {
+      if (lastThread() === threadId) rememberThread(null);
+      setSidebarOpen(true);
+      setActiveThreadId(null);
     }
   };
 
   const handleForkThread = async (threadId: string) => {
     startup.current = false;
     setLanding('ready');
+    returnToDotRef.current = null;
+    dot.setOpen(false);
     const client = clientRef.current;
-    if (!client) return;
-    try {
-      const res = await client.rpc<{ thread: ThreadSummary }>('thread/fork', {
-        threadId,
-        persistExtendedHistory: true,
-      });
-      if (res?.thread) {
-        setThreads((prev) => [res.thread, ...prev.filter((x) => x.id !== res.thread.id)]);
-        setTurnsByThread((prev) => ({ ...prev, [res.thread.id]: res.thread.turns || [] }));
-        setActiveThreadId(res.thread.id);
-      }
-    } catch (err) {
-      alert(err instanceof Error ? err.message : tr('core.forkError'));
+    if (!client) throw new Error(tr('core.offline'));
+    const res = await client.rpc<{ thread: ThreadSummary }>('thread/fork', {
+      threadId,
+      persistExtendedHistory: true,
+    });
+    if (res?.thread) {
+      setThreads((prev) => [res.thread, ...prev.filter((x) => x.id !== res.thread.id)]);
+      setTurnsByThread((prev) => ({ ...prev, [res.thread.id]: res.thread.turns || [] }));
+      setActiveThreadId(res.thread.id);
     }
+  };
+
+  const handlePinThread = async (threadId: string) => {
+    const client = clientRef.current;
+    if (!client) throw new Error(tr('core.offline'));
+    try {
+      await changePin(client, threadId, !pins.includes(threadId));
+    } finally {
+      await refreshPins();
+    }
+  };
+
+  const handleMarkThread = (threadId: string) =>
+    markThread(threadId, !receipts[threadId]?.firstUnread);
+
+  const handleRenameThread = async (threadId: string, name: string) => {
+    if (!clientRef.current) throw new Error(tr('core.offline'));
+    await clientRef.current.rpc('thread/name/set', { threadId, name });
+    const update = (rows: ThreadSummary[]) => rows.map((t) => (t.id === threadId ? { ...t, name } : t));
+    setThreads(update);
+    setArchivedThreads(update);
+  };
+
+  const handleDeleteThread = async (threadId: string) => {
+    if (!clientRef.current) throw new Error(tr('core.offline'));
+    try {
+      await clientRef.current.rpc('thread/delete', { threadId });
+    } catch (err) {
+      if (err instanceof Error && /attached thread|side chat/i.test(err.message)) {
+        throw new Error(tr('input.sideDeleteFirst'));
+      }
+      throw err;
+    }
+    setThreads((prev) => prev.filter((t) => t.id !== threadId));
+    setArchivedThreads((prev) => prev.filter((t) => t.id !== threadId));
+    setPins((prev) => prev.filter((id) => id !== threadId));
+    leaveThread(threadId);
   };
 
   const [edits, setEdits] = useState<Record<string, Edit | undefined>>({});
@@ -858,6 +899,11 @@ export function App() {
   const effectiveConnected = wsOpen && status.connected;
   const connection = useConnectionStatus(authState === 'ready', effectiveConnected, sidebarOpen);
   const sidebarHidden = connection.wide && collapsed;
+  const desktopDotOpen = connection.wide && dot.available && dot.open;
+  const canSideChat = Boolean(!desktopDotOpen && activeThread && !activeThread.attachedToThreadId);
+  useEffect(() => {
+    if (!canSideChat) setSideChatOpen(false);
+  }, [canSideChat]);
   const indicator = <ConnectionStatus phase={connection.phase} mobile={!connection.inSidebar}
     connected={effectiveConnected} socketOpen={wsOpen} reconnect={() => clientRef.current?.reconnect()} />;
   const messages = useMessageQueue(clientRef.current, effectiveConnected, activeThreadId);
@@ -1131,7 +1177,16 @@ export function App() {
   return (
     <div data-workspace className="relative flex h-full w-full overflow-hidden bg-(--theme-panel) text-slate-100 lg:[--bar-height:40px] lg:pt-(--bar-height)">
       {settingsOpen && <SettingsSheet cwd={activeThread?.cwd} threadId={activeThreadId ?? undefined} client={clientRef.current} models={models} usage={modelUsage} selection={selection} close={()=>setSettingsOpen(false)} />}
-      <Sidebar hidden={sidebarHidden} mobileRefresh={connection.wide ? null : refreshButton} settings={settingsButton} models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
+      <Sidebar hidden={sidebarHidden} desktop={connection.wide} connected={effectiveConnected} activeTurnRunning={isTurnActive}
+        dot={dot} dotActive={desktopDotOpen}
+        onEnterDot={() => { returnToDotRef.current = null; }}
+        onDismiss={() => {
+          const resume = returnToDotRef.current;
+          returnToDotRef.current = null;
+          setSidebarOpen(false);
+          resume?.();
+        }}
+        mobileRefresh={connection.wide ? null : refreshButton} settings={settingsButton} models={pickerModels} taskEpoch={effectiveConnected ? status.epoch ?? 0 : null}
         onOpenSidebar={() => { if (connection.wide) toggleDesktopSidebar(false); else setSidebarOpen(true); }}
         pins={pins} connection={connection.inSidebar && !connection.wide ? indicator : null} receipts={receipts}
         catalog={catalog}
@@ -1147,12 +1202,16 @@ export function App() {
         hasMoreArchived={Boolean(archivedCursor)}
         waitingUserInputThreadIds={waitingUserInputThreadIds}
         waitingApprovalThreadIds={waitingApprovalThreadIds}
-        onClose={() => setSidebarOpen(false)}
+        onClose={() => { returnToDotRef.current = null; setSidebarOpen(false); }}
         onLoadMore={(arch) => void handleLoadMore(arch)}
         onSelectThread={(id) => void handleSelectThread(id)}
         onNewThread={(cwd) => void handleNewThread(cwd)}
-        onArchiveThread={(id, unarch) => void handleArchiveThread(id, unarch)}
-        onForkThread={(id) => void handleForkThread(id)}
+        onPinThread={handlePinThread}
+        onMarkThread={handleMarkThread}
+        onRenameThread={handleRenameThread}
+        onDeleteThread={handleDeleteThread}
+        onArchiveThread={(id, unarch) => handleArchiveThread(id, unarch)}
+        onForkThread={(id) => handleForkThread(id)}
       />
 
       <div data-chat-column className="flex min-w-0 flex-1 flex-col bg-[#0b0f17] lg:rounded-tl-xl">
@@ -1190,11 +1249,13 @@ export function App() {
             </div>}
             {!connection.inSidebar && indicator}
             <div className="min-w-0">
-              <div data-thread-title title={activeThread?.cwd} className="truncate text-sm font-medium text-slate-100">
-                {connection.wide && activeThread?.cwd && <>{folderLabel(activeThread.cwd)}<span className="mx-2 text-slate-400">/</span></>}
-                {activeThread
-                  ? (activeThread.name || activeThread.preview || tr('core.chat')).replace(/\s+/g, ' ').trim()
-                  : connection.wide ? null : 'Codex Server'}
+              <div data-thread-title title={desktopDotOpen ? undefined : activeThread?.cwd} className="truncate text-sm font-medium text-slate-100">
+                {!desktopDotOpen && connection.wide && activeThread?.cwd && <>{folderLabel(activeThread.cwd)}<span className="mx-2 text-slate-400">/</span></>}
+                {desktopDotOpen
+                  ? null
+                  : activeThread
+                    ? (activeThread.name || activeThread.preview || tr('core.chat')).replace(/\s+/g, ' ').trim()
+                    : connection.wide ? null : 'Codex Server'}
               </div>
               {!connection.wide && activeThread && (
                 <div className="truncate font-mono text-[11px] text-slate-400">
@@ -1207,46 +1268,16 @@ export function App() {
           <div className="flex shrink-0 items-center gap-2">
 
             {connection.wide && refreshButton}
-            {activeThread && <ThreadMenu desktop={connection.wide} key={activeThread.id} thread={activeThread} turns={activeTurns}
+            {!desktopDotOpen && activeThread && <ThreadMenu desktop={connection.wide} key={activeThread.id} thread={activeThread} turns={activeTurns}
               archived={archivedThreads.some(t => t.id === activeThread.id)}
               pinned={pins.includes(activeThread.id)} unread={!!receipts[activeThread.id]?.firstUnread}
               connected={effectiveConnected} running={isTurnActive || activeThread.status?.type === 'active'}
-              pin={async () => {
-                const client = clientRef.current;
-                if (!client) throw new Error(tr('core.offline'));
-                try {
-                  await changePin(client, activeThread.id, !pins.includes(activeThread.id));
-                } finally {
-                  await refreshPins();
-                }
-              }}
-              mark={() => markThread(activeThread.id,!receipts[activeThread.id]?.firstUnread)}
-              archive={() => handleArchiveThread(activeThread.id,archivedThreads.some(t => t.id === activeThread.id))}
+              pin={() => handlePinThread(activeThread.id)}
+              mark={() => handleMarkThread(activeThread.id)}
+              archive={() => handleArchiveThread(activeThread.id, archivedThreads.some(t => t.id === activeThread.id))}
               fork={() => handleForkThread(activeThread.id)}
-              rename={async name => {
-                const threadId = activeThread.id;
-                if (!clientRef.current) throw new Error(tr('core.offline'));
-                await clientRef.current.rpc('thread/name/set',{threadId,name});
-                const update = (rows:ThreadSummary[]) => rows.map(t => t.id === threadId ? {...t,name} : t);
-                setThreads(update);
-                setArchivedThreads(update);
-              }}
-              remove={async () => {
-                const threadId = activeThread.id;
-                if (!clientRef.current) throw new Error(tr('core.offline'));
-                try {
-                  await clientRef.current.rpc('thread/delete',{threadId});
-                } catch (err) {
-                  if (err instanceof Error && /attached thread|side chat/i.test(err.message)) {
-                    throw new Error(tr('input.sideDeleteFirst'));
-                  }
-                  throw err;
-                }
-                setThreads(prev => prev.filter(t => t.id !== threadId));
-                setArchivedThreads(prev => prev.filter(t => t.id !== threadId));
-                setPins(prev => prev.filter(id => id !== threadId));
-                leaveThread(threadId);
-              }}
+              rename={name => handleRenameThread(activeThread.id, name)}
+              remove={() => handleDeleteThread(activeThread.id)}
             />}
             {authEnabled && (
               <button
@@ -1262,17 +1293,27 @@ export function App() {
                 <LogOut className="h-4 w-4" />
               </button>
             )}
-            {activeThread && !activeThread.attachedToThreadId && <ChatTools
-              quoteRef={sideQuote} key={'tools-' + activeThread.id}
-              parent={activeThread} client={clientRef.current} connected={effectiveConnected}
-              mainRunning={isTurnActive || activeThread.status?.type === 'active'}
-              models={pickerModels} initialSelection={selection} usage={modelUsage} readAgent={readAgent}
-              timelines={turnsByThread} setTimelines={setTurnsByThread}
-            />}
+            {canSideChat && (
+              <ChatToolsTrigger
+                triggerRef={sideChatTriggerRef}
+                open={sideChatOpen}
+                desktop={connection.wide}
+                onToggle={() => setSideChatOpen(prev => connection.wide ? !prev : true)}
+              />
+            )}
           </div>
         </header>
 
-        {!activeThreadId ? (
+        {desktopDotOpen ? (
+          <DotWorkspace
+            dot={dot}
+            desktop
+            close={() => {
+              returnToDotRef.current = null;
+              dot.setOpen(false);
+            }}
+          />
+        ) : !activeThreadId ? (
           <main className="flex flex-1 flex-col items-center justify-center gap-4 px-5 text-center">
             {landing === 'loading' ? (
               <p role="status" className="animate-pulse text-sm text-slate-400">{tr('core.loading')}</p>
@@ -1319,7 +1360,7 @@ export function App() {
           livePlan={!activeUserInputRequests.length && activeThreadId ? livePlanByThread[activeThreadId] : undefined}
         />}
 
-        {showPrompt && (
+        {!desktopDotOpen && showPrompt && (
           <UserInputPrompt
             key={activeUserInputRequests[0].key}
             request={activeUserInputRequests[0]}
@@ -1369,7 +1410,7 @@ export function App() {
           />
         )}
 
-        <div hidden={!activeThreadId} className="shrink-0">
+        <div hidden={!activeThreadId || desktopDotOpen} className="shrink-0">
           <Composer quoteRef={mainQuote}
             speed={activeThreadId ? speeds[activeThreadId] : undefined}
             branchRevision={branchRevision}
@@ -1398,6 +1439,39 @@ export function App() {
           />
         </div>
       </div>
+
+      {canSideChat && activeThread && (
+        <ChatTools
+          key={'tools-' + activeThread.id}
+          open={sideChatOpen}
+          onOpenChange={setSideChatOpen}
+          desktop={connection.wide}
+          triggerRef={sideChatTriggerRef}
+          quoteRef={sideQuote}
+          parent={activeThread}
+          client={clientRef.current}
+          connected={effectiveConnected}
+          mainRunning={isTurnActive || activeThread.status?.type === 'active'}
+          models={pickerModels}
+          initialSelection={selection}
+          usage={modelUsage}
+          readAgent={readAgent}
+          timelines={turnsByThread}
+          setTimelines={setTurnsByThread}
+        />
+      )}
+
+      {dot.available && !connection.wide && (
+        <DotWorkspace
+          dot={dot}
+          desktop={false}
+          close={() => {
+            dot.setOpen(false);
+            returnToDotRef.current = () => dot.setOpen(true);
+            setSidebarOpen(true);
+          }}
+        />
+      )}
 
       <ApprovalModal
         request={modalRequests[0] || null}

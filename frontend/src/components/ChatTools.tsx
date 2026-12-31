@@ -3,21 +3,75 @@ import { QuoteInk, insertQuote } from './QuoteInk';
 import type { QuoteAction } from './SelectionActions';
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, LockKeyhole, MessageSquarePlus, PanelBottom, Plus, Send, Square, Trash2 } from 'lucide-react';
-import { t } from '../i18n';
+import { ArrowLeft, LockKeyhole, MessageSquarePlus, PanelBottom, PanelRight, Plus, Send, Square, Trash2, X } from 'lucide-react';
+import { locale, t } from '../i18n';
 
 import { useSideChat, type SideChatProps } from '../useSideChat';
 import { formatRelativeTime } from '../utils/markdown';
 import { preferences } from '../preferences';
 import { ChatView } from './ChatView';
 import { ModelPicker } from './ModelPicker';
+import { PanelResize } from './PanelResize';
+import './side-chat.css';
 
 const iconButton = 'flex size-11 shrink-0 items-center justify-center rounded-full text-slate-300 hover:bg-slate-700/30 disabled:opacity-40';
 
-export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAction> }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+const sideChatMin = 320;
+const sideChatInitial = 400;
+const sideChatHardMax = 640;
+const mainColumnMin = 360;
+
+const resizeCopy = {
+  'zh-CN': { label: '侧边提问面板宽度', title: '拖动调整面板宽度，双击恢复默认' },
+  'zh-TW': { label: '側邊提問面板寬度', title: '拖曳調整面板寬度，按兩下恢復預設' },
+  en: { label: 'Side chat panel width', title: 'Drag to resize panel, double-click to reset' },
+}[locale];
+
+function sideChatMaxWidth(workspace: HTMLElement | null) {
+  const total = workspace?.clientWidth || window.innerWidth;
+  const sidebar = workspace?.querySelector<HTMLElement>('#thread-sidebar');
+  const sidebarWidth = sidebar ? sidebar.offsetWidth : 0;
+  return Math.max(
+    sideChatMin,
+    Math.min(sideChatHardMax, Math.floor(window.innerWidth * 0.48), total - sidebarWidth - mainColumnMin),
+  );
+}
+
+export function ChatToolsTrigger({ triggerRef, open, desktop, onToggle }: {
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  open: boolean;
+  desktop: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      ref={triggerRef}
+      type="button"
+      aria-label={t('input.tools')}
+      title={desktop ? t('input.sideChat') : undefined}
+      aria-haspopup={desktop ? undefined : 'dialog'}
+      aria-controls={desktop && open ? 'side-chat-panel' : undefined}
+      aria-expanded={open}
+      onClick={onToggle}
+      className="flex size-11 items-center justify-center rounded-full text-slate-200 hover:bg-slate-700/30 lg:size-7 lg:rounded-lg lg:text-(--theme-fg) lg:hover:bg-(--theme-card) lg:aria-expanded:bg-(--theme-card)"
+    >
+      {desktop ? <PanelRight size={16} strokeWidth={1.8} /> : <PanelBottom size={20} strokeWidth={1.8} />}
+    </button>
+  );
+}
+
+export type ChatToolsProps = SideChatProps & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  desktop: boolean;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  quoteRef?: React.Ref<QuoteAction>;
+};
+
+export function ChatTools(props: ChatToolsProps) {
+  const { open, onOpenChange, desktop, triggerRef } = props;
   const dialog = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const start = useRef(0);
 
   const side = useSideChat(props, open);
@@ -27,7 +81,7 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
   useImperativeHandle(props.quoteRef, () => (text: string) => {
     setQuote(text);
     if (!side.busy) side.select('');
-    setOpen(true);
+    onOpenChange(true);
   });
   const [deleting, setDeleting] = useState<string | null>(null);
   const [sequence, setSequence] = useState(0);
@@ -38,27 +92,46 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
     field.current?.focus({ preventScroll: true });
     if (await side.send(side.draft.trim())) setSequence(n => n + 1);
   };
-  const closePanel = () => {
+  const closePanel = (restoreFocus = false) => {
     setDeleting(null);
     setQuote('');
     side.select(null);
-    setOpen(false);
+    onOpenChange(false);
+    if (restoreFocus && desktop) {
+      triggerRef.current?.focus({ preventScroll: true });
+    }
   };
+
+  const wasOpen = useRef(open);
   useLayoutEffect(() => {
-    if (!open) return;
-    document.addEventListener(quoteJumpEvent, closePanel);
-    return () => document.removeEventListener(quoteJumpEvent, closePanel);
+    if (wasOpen.current && !open) {
+      setDeleting(null);
+      setQuote('');
+      side.select(null);
+    }
+    wasOpen.current = open;
+  }, [open]);
+
+  // Mobile bottom sheet closes on quote jump so the user sees the highlighted source;
+  // desktop side-by-side keeps the panel open for simultaneous comparison.
+  useLayoutEffect(() => {
+    if (!open || desktop) return;
+    const onQuoteJump = () => closePanel();
+    document.addEventListener(quoteJumpEvent, onQuoteJump);
+    return () => document.removeEventListener(quoteJumpEvent, onQuoteJump);
   });
+
   const back = () => {
     if (deleting) setDeleting(null);
     else if (detail) {
       side.select(null);
-      if (history.state?.sideDetail) history.back();
-    } else closePanel();
+      if (!desktop && history.state?.sideDetail) history.back();
+    } else closePanel(desktop);
   };
 
+  // Mobile browser back integration only; desktop never mutates browser history.
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || desktop) return;
     const pop = (e: PopStateEvent) => {
       if (!e.state?.chatTools) closePanel();
       else if (!e.state.sideDetail && detail) side.select(null);
@@ -69,8 +142,8 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
 
   useLayoutEffect(() => {
     const node = dialog.current;
-    const header = trigger.current?.closest('header');
-    if (!open || !node || !header) return;
+    const header = triggerRef.current?.closest('header');
+    if (!open || desktop || !node || !header) return;
     const resize = () => {
       node.style.height = (window.visualViewport?.height ?? window.innerHeight) + 'px';
       node.style.paddingTop = header.getBoundingClientRect().bottom + 'px';
@@ -87,7 +160,7 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
       node.close();
       if (history.state?.chatTools) history.go(history.state.sideDetail ? -2 : -1);
     };
-  }, [open]);
+  }, [open, desktop, triggerRef]);
 
   // If a previous send was still finishing when the panel closed, wait for
   // its draft to move to the child thread before quoting into a new one.
@@ -112,111 +185,234 @@ export function ChatTools(props: SideChatProps & { quoteRef?: React.Ref<QuoteAct
   });
 
   useLayoutEffect(() => {
-    if (open && detail && !history.state?.sideDetail) {
+    if (open && !desktop && detail && !history.state?.sideDetail) {
       history.pushState({ ...history.state, sideDetail: true }, '');
     }
-  }, [open, detail]);
+  }, [open, desktop, detail]);
 
-  return <>
-    <button ref={trigger} type="button" aria-label={t('input.tools')} aria-haspopup="dialog"
-      aria-expanded={open} onClick={() => setOpen(true)}
-      className="flex size-11 items-center justify-center rounded-full text-slate-200 hover:bg-slate-700/30">
-      <PanelBottom size={20} strokeWidth={1.8} />
-    </button>
-    {open && createPortal(
-      <dialog ref={dialog} aria-label={t('input.tools')} className="mp-overlay overflow-clip"
-        onCancel={e => { if (e.target === e.currentTarget) { e.preventDefault(); back(); } }}
-        onClick={e => { if (e.target === e.currentTarget) closePanel(); }}>
-        <section className="mp-sheet chat-tools">
-          <button type="button" aria-label={t('input.closeTools')} onClick={closePanel}
-            className="flex h-8 shrink-0 touch-none items-start justify-center pt-2.5 focus-visible:outline-offset-[-3px]"
-            onPointerDown={e => { start.current = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); }}
-            onPointerUp={e => { if (e.clientY - start.current > 45) closePanel(); }}>
-            <span className="h-1 w-10 rounded-full bg-current opacity-30" />
-          </button>
-          {detail && <div className="flex shrink-0 items-center justify-between px-2">
-            <button aria-label={t('input.sideBack')} className={iconButton} onClick={back}><ArrowLeft size={19} /></button>
-            <h2 className="truncate font-medium">{t('input.sideChat')}</h2>
-            <button aria-label={t('input.sideNew')} className={iconButton} disabled={!side.current || side.busy}
-              onClick={() => side.select('')}><Plus size={20} /></button>
-          </div>}
-          {side.error && <div role="alert" className="flex max-h-24 items-center gap-2 overflow-auto px-4 py-2 text-sm text-rose-300">
-            <span className="min-w-0 flex-1 break-words">{side.error}</span>
-            {props.connected && <button className="p-2" onClick={side.reload}>{t('core.retry')}</button>}
-          </div>}
-          {!detail ? <div className="overflow-y-auto overscroll-contain px-4 pb-5">
-            <button type="button" onClick={() => side.select('')}
-              className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 text-base text-slate-200 hover:bg-slate-700/30">
-              <MessageSquarePlus size={18} strokeWidth={1.7} />{t('input.sideChat')}
-              <Plus size={17} className="ml-auto text-slate-400" />
+  // Desktop focus management: keep focus inside the panel across opens and view transitions
+  // without stealing focus from sidebar thread switching.
+  const prevDesktopOpen = useRef(false);
+  const prevDesktopDetail = useRef(detail);
+  useLayoutEffect(() => {
+    if (!open || !desktop) {
+      prevDesktopOpen.current = false;
+      prevDesktopDetail.current = detail;
+      return;
+    }
+    const justOpened = !prevDesktopOpen.current;
+    const detailChanged = prevDesktopDetail.current !== detail;
+    prevDesktopOpen.current = true;
+    prevDesktopDetail.current = detail;
+    const fromTriggerOrBody =
+      !document.activeElement ||
+      document.activeElement === document.body ||
+      document.activeElement === triggerRef.current;
+    if (detail) {
+      if ((detailChanged || (justOpened && fromTriggerOrBody)) && !quote) {
+        field.current?.focus({ preventScroll: true });
+      }
+    } else if (detailChanged || (justOpened && fromTriggerOrBody)) {
+      panel.current?.focus({ preventScroll: true });
+    }
+  }, [open, desktop, detail, quote, triggerRef]);
+
+  const prevDeleting = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (open && desktop && prevDeleting.current && !deleting && !panel.current?.contains(document.activeElement)) {
+      panel.current?.focus({ preventScroll: true });
+    }
+    prevDeleting.current = deleting;
+  }, [open, desktop, deleting]);
+
+  const handleDesktopKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return;
+    const target = e.target as Node | null;
+    // Ignore Escape bubbled through React portals (e.g. ModelPicker dialog, FileViewer).
+    if (!target || !e.currentTarget.contains(target)) return;
+    if (document.querySelector('dialog[open], :popover-open')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    back();
+  };
+
+  if (!open) return null;
+
+  const body = <>
+    {side.error && <div role="alert" className="flex max-h-24 items-center gap-2 overflow-auto px-4 py-2 text-sm text-rose-300">
+      <span className="min-w-0 flex-1 break-words">{side.error}</span>
+      {props.connected && <button className="p-2" onClick={side.reload}>{t('core.retry')}</button>}
+    </div>}
+    {!detail ? <div className={desktop ? 'side-chat-list' : 'overflow-y-auto overscroll-contain px-4 pb-5'}>
+      <button type="button" onClick={() => side.select('')}
+        className={desktop
+          ? 'side-chat-new-btn'
+          : 'flex min-h-11 w-full items-center gap-3 rounded-xl px-3.5 text-base text-slate-200 hover:bg-slate-700/30'}>
+        <MessageSquarePlus size={desktop ? 16 : 18} strokeWidth={1.7} />{t('input.sideChat')}
+        <Plus size={desktop ? 15 : 17} className="ml-auto text-slate-400" />
+      </button>
+      <p className={desktop ? 'side-chat-hint' : 'px-3.5 pt-1 text-sm leading-relaxed text-slate-400'}>{t('input.sideHint')}</p>
+      {side.loading && <p role="status" className="p-3.5 text-sm text-slate-400">{t('core.loading')}</p>}
+      {!!side.history.length && <h3 className={desktop ? 'side-chat-section-label' : 'mt-6 mb-1 px-3.5 text-xs font-medium text-slate-400'}>{t('input.sideHistory')}</h3>}
+      {side.history.map(thread => {
+        const title = (thread.name || thread.preview || '').replace(/\s+/g, ' ').trim() || t('core.unnamed');
+        const active = thread.status?.type === 'active';
+        return deleting === thread.id ?
+          <div key={thread.id} role="alertdialog" aria-label={t('input.sideDelete')}
+            className={desktop ? 'side-chat-delete-card' : 'rounded-xl bg-slate-700/20 p-3.5'}>
+            <p className="truncate">{t('core.deleteQuestion', { title })}</p>
+            <p className={desktop ? 'side-chat-delete-hint' : 'mt-1 text-sm text-slate-400'}>{t('input.sideDeleteHint')}</p>
+            <div className={desktop ? 'side-chat-delete-actions' : 'flex justify-end gap-2 text-sm'}>
+              <button className={desktop ? '' : 'p-3'} onClick={() => setDeleting(null)}>{t('core.cancel')}</button>
+              <button className={(desktop ? '' : 'p-3 ') + 'text-rose-400'} disabled={!props.connected || side.busy || active}
+                onClick={() => { setDeleting(null); void side.remove(thread.id); }}>{t('core.delete')}</button>
+            </div>
+          </div> :
+          <div key={thread.id} className={desktop ? 'side-chat-row' : 'flex items-center rounded-xl hover:bg-slate-700/20'}>
+            <button className={desktop ? 'side-chat-row-btn' : 'flex min-h-12 min-w-0 flex-1 items-center gap-2 pl-3.5 text-left'} aria-label={title}
+              onClick={() => { setDeleting(null); side.select(thread.id); }}>
+              {active && <span className="size-2 shrink-0 rounded-full bg-emerald-500" />}
+              <span className="flex-1 truncate">{title}</span>
+              <span className={desktop ? 'side-chat-row-time' : 'shrink-0 text-xs text-slate-400'}>{formatRelativeTime(thread.updatedAt)}</span>
             </button>
-            <p className="px-3.5 pt-1 text-sm leading-relaxed text-slate-400">{t('input.sideHint')}</p>
-            {side.loading && <p role="status" className="p-3.5 text-sm text-slate-400">{t('core.loading')}</p>}
-            {!!side.history.length && <h3 className="mt-6 mb-1 px-3.5 text-xs font-medium text-slate-400">{t('input.sideHistory')}</h3>}
-            {side.history.map(thread => {
-              const title = (thread.name || thread.preview || '').replace(/\s+/g, ' ').trim() || t('core.unnamed');
-              const active = thread.status?.type === 'active';
-              return deleting === thread.id ?
-                <div key={thread.id} role="alertdialog" aria-label={t('input.sideDelete')} className="rounded-xl bg-slate-700/20 p-3.5">
-                  <p className="truncate">{t('core.deleteQuestion', { title })}</p>
-                  <p className="mt-1 text-sm text-slate-400">{t('input.sideDeleteHint')}</p>
-                  <div className="flex justify-end gap-2 text-sm">
-                    <button className="p-3" onClick={() => setDeleting(null)}>{t('core.cancel')}</button>
-                    <button className="p-3 text-rose-400" disabled={!props.connected || side.busy || active}
-                      onClick={() => { setDeleting(null); void side.remove(thread.id); }}>{t('core.delete')}</button>
-                  </div>
-                </div> :
-                <div key={thread.id} className="flex items-center rounded-xl hover:bg-slate-700/20">
-                  <button className="flex min-h-12 min-w-0 flex-1 items-center gap-2 pl-3.5 text-left" aria-label={title}
-                    onClick={() => { setDeleting(null); side.select(thread.id); }}>
-                    {active && <span className="size-2 shrink-0 rounded-full bg-emerald-500" />}
-                    <span className="flex-1 truncate">{title}</span>
-                    <span className="shrink-0 text-xs text-slate-400">{formatRelativeTime(thread.updatedAt)}</span>
-                  </button>
-                  <button aria-label={t('input.sideDelete')} className={iconButton} disabled={!props.connected || side.busy || active}
-                    onClick={() => setDeleting(thread.id)}><Trash2 size={15} /></button>
-                </div>;
-            })}
-          </div> : <>
-            <div className="flex shrink-0 items-center justify-center gap-3 text-xs text-slate-400">
-              <span className="flex items-center gap-1"><LockKeyhole size={12} />{t('input.sideReadOnly')}</span>
-              {props.mainRunning && <span>{t('input.sideMainRunning')}</span>}
-            </div>
-            {side.turns.length ? <ChatView key={side.current} threadId={side.current!} turns={side.turns}
-              pending={[]} sendSequence={sequence} agentNames={[]} readAgent={props.readAgent} /> :
-              <div className="min-h-0 flex-1 overflow-auto px-6 text-center text-sm leading-relaxed text-slate-400">
-                <div className="mx-auto flex min-h-full max-w-xs flex-col items-center justify-center gap-3 py-4">
-                  <MessageSquarePlus size={24} strokeWidth={1.5} />
-                  {side.loading ? t('core.loading') : side.running ? t('files.working') : t('input.sideHint')}
-                </div>
-              </div>}
-            <div className="mx-3 my-2 shrink-0 rounded-3xl border border-slate-700 bg-slate-900 p-2">
-              <div className="relative">
-              <QuoteInk field={field} text={side.draft} />
-              <textarea ref={field} rows={1} aria-label={t('input.sideChat')} value={side.draft}
-                className="block max-h-[min(24dvh,10rem)] min-h-11 w-full resize-none field-sizing-content bg-transparent px-3 py-2 text-base outline-none placeholder:text-slate-500"
-                placeholder={t(side.current ? 'input.sideFollow' : 'input.sideAsk')}
-                onChange={e => side.setDraft(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey && (preferences().enter || e.ctrlKey || e.metaKey)) {
-                    e.preventDefault();
-                    if (!e.repeat) void send();
-                  }
-                }} />
-              </div>
-              <div className="flex items-center justify-between gap-2 pl-3">
-                <ModelPicker models={props.models} usage={props.usage} selection={side.selection} onChange={side.setSelection} />
-                {side.running ?
-                  <button aria-label={t('input.sideStop')} disabled={!props.connected || side.busy}
-                    className="grid size-10 shrink-0 place-items-center rounded-full bg-rose-500/20 text-rose-300 disabled:opacity-40"
-                    onClick={() => void side.stop()}><Square size={15} fill="currentColor" /></button> :
-                  <button aria-label={t('input.sideSend')} disabled={!canSend}
-                    className="grid size-10 shrink-0 place-items-center rounded-full bg-sky-500 text-slate-950 disabled:opacity-40"
-                    onMouseDown={event => event.preventDefault()} onClick={() => void send()}><Send size={18} /></button>}
-              </div>
-            </div>
-          </>}
-        </section>
-      </dialog>, document.body)}
+            <button aria-label={t('input.sideDelete')} className={desktop ? 'side-chat-icon-btn' : iconButton} disabled={!props.connected || side.busy || active}
+              onClick={() => setDeleting(thread.id)}><Trash2 size={15} /></button>
+          </div>;
+      })}
+    </div> : <>
+      <div className={desktop ? 'side-chat-status' : 'flex shrink-0 items-center justify-center gap-3 text-xs text-slate-400'}>
+        <span className="flex items-center gap-1"><LockKeyhole size={12} />{t('input.sideReadOnly')}</span>
+        {props.mainRunning && <span>{t('input.sideMainRunning')}</span>}
+      </div>
+      {side.turns.length ? <ChatView key={side.current} threadId={side.current!} turns={side.turns}
+        pending={[]} sendSequence={sequence} agentNames={[]} readAgent={props.readAgent} /> :
+        <div className="min-h-0 flex-1 overflow-auto px-6 text-center text-sm leading-relaxed text-slate-400">
+          <div className="mx-auto flex min-h-full max-w-xs flex-col items-center justify-center gap-3 py-4">
+            <MessageSquarePlus size={24} strokeWidth={1.5} />
+            {side.loading ? t('core.loading') : side.running ? t('files.working') : t('input.sideHint')}
+          </div>
+        </div>}
+      <div className={desktop ? 'side-chat-composer' : 'mx-3 my-2 shrink-0 rounded-3xl border border-slate-700 bg-slate-900 p-2'}>
+        <div className="relative">
+          <QuoteInk field={field} text={side.draft} />
+          <textarea ref={field} rows={1} aria-label={t('input.sideChat')} value={side.draft}
+            className={desktop
+              ? 'side-chat-textarea'
+              : 'block max-h-[min(24dvh,10rem)] min-h-11 w-full resize-none field-sizing-content bg-transparent px-3 py-2 text-base outline-none placeholder:text-slate-500'}
+            placeholder={t(side.current ? 'input.sideFollow' : 'input.sideAsk')}
+            onChange={e => side.setDraft(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey && (preferences().enter || e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                if (!e.repeat) void send();
+              }
+            }} />
+        </div>
+        <div className={desktop ? 'side-chat-composer-bar' : 'flex items-center justify-between gap-2 pl-3'}>
+          <ModelPicker models={props.models} usage={props.usage} selection={side.selection} onChange={side.setSelection} />
+          {side.running ?
+            <button aria-label={t('input.sideStop')} disabled={!props.connected || side.busy}
+              className={desktop
+                ? 'side-chat-stop'
+                : 'grid size-10 shrink-0 place-items-center rounded-full bg-rose-500/20 text-rose-300 disabled:opacity-40'}
+              onClick={() => void side.stop()}><Square size={desktop ? 13 : 15} fill="currentColor" /></button> :
+            <button aria-label={t('input.sideSend')} disabled={!canSend}
+              className={desktop
+                ? 'side-chat-send'
+                : 'grid size-10 shrink-0 place-items-center rounded-full bg-sky-500 text-slate-950 disabled:opacity-40'}
+              onMouseDown={event => event.preventDefault()} onClick={() => void send()}><Send size={desktop ? 15 : 18} /></button>}
+        </div>
+      </div>
+    </>}
   </>;
+
+  if (desktop) {
+    return (
+      <aside
+        id="side-chat-panel"
+        ref={panel}
+        role="dialog"
+        aria-modal="false"
+        aria-label={t('input.tools')}
+        tabIndex={-1}
+        data-side-chat-panel
+        className="side-chat-panel"
+        onKeyDown={handleDesktopKeyDown}
+      >
+        <PanelResize
+          edge="left"
+          storageKey="codex-server.sideChatWidth"
+          cssVar="--side-chat-width"
+          min={sideChatMin}
+          initial={sideChatInitial}
+          hardMax={sideChatHardMax}
+          computeMax={sideChatMaxWidth}
+          controlsId="side-chat-panel"
+          label={resizeCopy.label}
+          title={resizeCopy.title}
+        />
+        <div className="side-chat-header">
+          <div className="side-chat-header-start">
+            {detail && (
+              <button
+                type="button"
+                aria-label={t('input.sideBack')}
+                title={t('input.sideBack')}
+                className="side-chat-icon-btn"
+                onClick={back}
+              >
+                <ArrowLeft size={16} />
+              </button>
+            )}
+            <h2 className="side-chat-title">{t('input.sideChat')}</h2>
+          </div>
+          <div className="side-chat-header-end">
+            <button
+              type="button"
+              aria-label={t('input.sideNew')}
+              title={t('input.sideNew')}
+              className="side-chat-icon-btn"
+              disabled={side.busy || side.current === ''}
+              onClick={() => side.select('')}
+            >
+              <Plus size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label={t('input.closeTools')}
+              title={t('input.closeTools')}
+              className="side-chat-icon-btn"
+              onClick={() => closePanel(true)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+        {body}
+      </aside>
+    );
+  }
+
+  return createPortal(
+    <dialog ref={dialog} aria-label={t('input.tools')} className="mp-overlay overflow-clip"
+      onCancel={e => { if (e.target === e.currentTarget) { e.preventDefault(); back(); } }}
+      onClick={e => { if (e.target === e.currentTarget) closePanel(); }}>
+      <section className="mp-sheet chat-tools">
+        <button type="button" aria-label={t('input.closeTools')} onClick={() => closePanel()}
+          className="flex h-8 shrink-0 touch-none items-start justify-center pt-2.5 focus-visible:outline-offset-[-3px]"
+          onPointerDown={e => { start.current = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); }}
+          onPointerUp={e => { if (e.clientY - start.current > 45) closePanel(); }}>
+          <span className="h-1 w-10 rounded-full bg-current opacity-30" />
+        </button>
+        {detail && <div className="flex shrink-0 items-center justify-between px-2">
+          <button aria-label={t('input.sideBack')} className={iconButton} onClick={back}><ArrowLeft size={19} /></button>
+          <h2 className="truncate font-medium">{t('input.sideChat')}</h2>
+          <button aria-label={t('input.sideNew')} className={iconButton} disabled={!side.current || side.busy}
+            onClick={() => side.select('')}><Plus size={20} /></button>
+        </div>}
+        {body}
+      </section>
+    </dialog>,
+    document.body,
+  );
 }

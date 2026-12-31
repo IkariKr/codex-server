@@ -6,7 +6,7 @@ import './dot-detail.css'
 
 export type Topic = {id:string; title:string; description?:string; emoji?:string; status:string; time?:string}
 type Detail = {name:string; topic:Topic; items:Topic[]}
-type Props = {onSendingChange?:(value:boolean)=>void; id:string; name:string; back:()=>void; onSent:(text:string,topic:Topic)=>void}
+type Props = {onSendingChange?:(value:boolean)=>void; id:string; name:string; back:()=>void; onSent:(text:string,topic:Topic)=>void; embedded?:boolean}
 
 function valid(row:Topic){
   return row && typeof row.id==='string' && typeof row.title==='string' && typeof row.status==='string'
@@ -34,15 +34,15 @@ function Timeline({items}:{items:Topic[]}){
           {warning?<CircleAlert size={16} className="text-orange-400"/>:running?<LoaderCircle size={16} className="motion-safe:animate-spin"/>:complete?<Check size={14} strokeWidth={3}/>:<Circle size={14}/>}
         </span>
         <h4 className="font-medium">{step.title||statusText(step.status)}</h4>
-        {warning&&<span className="text-sm text-orange-400">{statusText(step.status)}</span>}
-        {step.description&&<p className="mt-1 whitespace-pre-wrap text-sm text-neutral-300">{step.description}</p>}
+        {warning&&<span className="dot-detail-warn text-sm text-orange-400">{statusText(step.status)}</span>}
+        {step.description&&<p className="dot-detail-desc mt-1 whitespace-pre-wrap text-sm text-neutral-300">{step.description}</p>}
         {step.time&&<time>{timestamp(step.time)}</time>}
       </li>
     })}
   </ol>
 }
 
-export function DotDetail({id,name,back,onSent,onSendingChange}:Props){
+export function DotDetail({id,name,back,onSent,onSendingChange,embedded=false}:Props){
   const [detail,setDetail]=useState<Detail>()
   const [error,setError]=useState('')
   const [revision,refresh]=useState(0)
@@ -101,31 +101,31 @@ export function DotDetail({id,name,back,onSent,onSendingChange}:Props){
     finally{posting.current=false;setSending(false);onSendingChange?.(false)}
   }
 
-  return <section className="dot-detail" aria-label={t('dot.detail')}>
+  return <section className={'dot-detail'+(embedded?' dot-detail-embedded':'')} aria-label={t('dot.detail')}>
     <nav>
-      <button aria-label={t('core.back')} onClick={back} disabled={sending}><ArrowLeft size={21}/></button>
-      <span className="truncate text-center font-semibold">{topic?.emoji||'📋'} {compact&&topic?.title}</span>
-      <button aria-label={t('dot.detailRefresh')} disabled={loading||sending} onClick={()=>{setDetail(undefined);setError('');refresh(x=>x+1)}}><RefreshCw size={18}/></button>
+      <button aria-label={t('core.back')} onClick={back} disabled={sending}><ArrowLeft size={embedded?17:21}/></button>
+      <span className="truncate text-center font-semibold">{topic?.emoji||'📋'} {(compact||embedded)&&topic?.title}</span>
+      <button aria-label={t('dot.detailRefresh')} disabled={loading||sending} onClick={()=>{setDetail(undefined);setError('');refresh(x=>x+1)}}><RefreshCw size={embedded?16:18}/></button>
     </nav>
     <div className="dot-detail-scroll" onScroll={e=>collapse(e.currentTarget.scrollTop>56)}>
       {loading&&<DotSkeleton/>}
       {error&&<p role="alert">{error}</p>}
       {detail&&<div>
-        <h2 className="text-center text-xl font-semibold">{detail.topic.title}</h2>
-        <p className="my-5 whitespace-pre-wrap text-neutral-300">{detail.topic.description}</p>
-        <h3 className="mb-6 border-t border-white/10 pt-6 font-semibold">{t('dot.progress')}</h3>
+        <h2 className="dot-detail-title text-center text-xl font-semibold">{detail.topic.title}</h2>
+        {detail.topic.description&&<p className="dot-detail-desc my-5 whitespace-pre-wrap text-neutral-300">{detail.topic.description}</p>}
+        <h3 className="dot-detail-section mb-6 border-t border-white/10 pt-6 font-semibold">{t('dot.progress')}</h3>
         <Timeline items={detail.items}/>
       </div>}
     </div>
     {topic&&<footer>
-      {failure&&<p role="alert" className="mb-2 text-sm text-orange-300">{failure}</p>}
+      {failure&&<p role="alert" className="dot-detail-warn mb-2 text-sm text-orange-300">{failure}</p>}
       {invalid&&<small>{t('dot.invalid')}</small>}
       <form onSubmit={e=>{e.preventDefault();void submit()}}>
         <textarea rows={1} ref={field} placeholder={t('dot.replyTo',{name})} value={draft} readOnly={sending}
           onChange={e=>edit(e.target.value)} onKeyDown={e=>{
             if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&matchMedia('(pointer:fine)').matches){e.preventDefault();void submit()}
           }}/>
-        <button disabled={sending||invalid||!text} aria-label={t(sending?'dot.sending':'dot.send')}>{sending?<LoaderCircle size={20} className="motion-safe:animate-spin"/>:<ArrowUp size={21}/>}</button>
+        <button disabled={sending||invalid||!text} aria-label={t(sending?'dot.sending':'dot.send')}>{sending?<LoaderCircle size={embedded?17:20} className="motion-safe:animate-spin"/>:<ArrowUp size={embedded?17:21}/>}</button>
       </form>
     </footer>}
   </section>

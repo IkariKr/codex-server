@@ -1,14 +1,36 @@
+import './sidebar-menu.css';
 import { SidebarResize } from './SidebarResize';
 import { ScheduledTasks } from './ScheduledTasks'
-import { DotEntry } from './DotEntry'
+import { DotEntry, type DotSession } from './DotEntry'
 import { t as tr } from '../i18n.ts';
 import { createPortal } from 'react-dom';
 import { useProjectOrder } from '../useProjectOrder';
 import { projectGroups, otherThreads, pathKey, type Catalog } from '../threadList';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { preferences as devicePrefs } from '../preferences';
-import { Pin, Settings2, Archive, ChevronDown, ChevronRight, Folder, GripVertical, GitFork, Plus, Search, X } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Ellipsis,
+  Folder,
+  GitFork,
+  GripVertical,
+  Mail,
+  MailOpen,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Search,
+  Settings2,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { ThreadSummary, ModelInfo } from '../types';
+import { copyText } from '../utils/clipboard';
 import { folderLabel, formatRelativeTime } from '../utils/markdown';
 
 const prefKey = 'codex-server.sidebar-projects.v1';
@@ -21,6 +43,13 @@ function preferences(): { added: string[]; hidden: string[] } {
 }
 
 interface Props {
+  desktop?: boolean;
+  connected?: boolean;
+  activeTurnRunning?: boolean;
+  dot?: DotSession;
+  dotActive?: boolean;
+  onEnterDot?: () => void;
+  onDismiss?: () => void;
   taskEpoch?: number | null;
   models?: ModelInfo[];
   mobileRefresh: React.ReactNode;
@@ -48,8 +77,36 @@ interface Props {
   onLoadMore?: (archived: boolean) => void;
   onSelectThread: (threadId: string) => void;
   onNewThread: (cwd: string) => void;
-  onArchiveThread: (threadId: string, unarchive?: boolean) => void;
-  onForkThread: (threadId: string) => void;
+  onPinThread?: (threadId: string) => Promise<void>;
+  onMarkThread?: (threadId: string) => Promise<void>;
+  onRenameThread?: (threadId: string, name: string) => Promise<void>;
+  onDeleteThread?: (threadId: string) => Promise<void>;
+  onArchiveThread: (threadId: string, unarchive?: boolean) => void | Promise<void>;
+  onForkThread: (threadId: string) => void | Promise<void>;
+}
+
+type ContextMenuState = {
+  rowKey: string;
+  thread: ThreadSummary;
+  archived: boolean;
+  x: number;
+  y: number;
+  alignRight?: boolean;
+};
+
+type ActionModalState = {
+  kind: 'rename' | 'fork' | 'delete';
+  thread: ThreadSummary;
+};
+
+function restoreFocus(el: HTMLElement | null) {
+  if (el && el.isConnected) {
+    el.focus({ preventScroll: true });
+  }
+}
+
+function threadActionTitle(t: ThreadSummary) {
+  return (t.name || t.preview || tr('core.unnamed')).replace(/\s+/g, ' ').trim();
 }
 
 const collapseKey = 'codex.sidebar.collapsed.v1';
@@ -77,31 +134,85 @@ function Section({ title, expanded, toggle, children }: {
 }
 
 type RowProps = Pick<Props, 'pins' | 'receipts' | 'activeThreadId' | 'waitingUserInputThreadIds' |
-  'waitingApprovalThreadIds' | 'onSelectThread' | 'onClose' | 'onArchiveThread' | 'onForkThread'> & {
-  item: ThreadSummary; other: boolean; showArchived: boolean;
+  'waitingApprovalThreadIds' | 'onSelectThread' | 'onClose'> & {
+  item: ThreadSummary;
+  rowKey: string;
+  other: boolean;
+  showArchived: boolean;
+  desktop: boolean;
+  dotActive: boolean;
+  connected: boolean;
+  activeTurnRunning: boolean;
+  menuOpen: boolean;
+  onQuickArchive: (threadId: string, unarchive?: boolean) => void;
+  onQuickFork: (threadId: string) => void;
+  onOpenContextMenu: (
+    thread: ThreadSummary,
+    rowKey: string,
+    archived: boolean,
+    x: number,
+    y: number,
+    returnEl: HTMLElement | null,
+  ) => void;
+  onToggleMoreMenu: (
+    thread: ThreadSummary,
+    rowKey: string,
+    archived: boolean,
+    button: HTMLButtonElement,
+  ) => void;
 };
 
-function ThreadRow({ item: t, other, pins, receipts, activeThreadId, waitingUserInputThreadIds,
-  waitingApprovalThreadIds, onSelectThread, onClose, onArchiveThread, onForkThread, showArchived }: RowProps) {
-  const active = t.id === activeThreadId;
+function ThreadRow({
+  item: t,
+  rowKey,
+  other,
+  pins,
+  receipts,
+  activeThreadId,
+  waitingUserInputThreadIds,
+  waitingApprovalThreadIds,
+  onSelectThread,
+  onClose,
+  onQuickArchive,
+  onQuickFork,
+  showArchived,
+  desktop,
+  dotActive,
+  connected,
+  activeTurnRunning,
+  menuOpen,
+  onOpenContextMenu,
+  onToggleMoreMenu,
+}: RowProps) {
+  const selectBtnRef = useRef<HTMLButtonElement>(null);
+  const isSelected = t.id === activeThreadId;
+  const active = !dotActive && isSelected;
   const waitingInput =
     Boolean(waitingUserInputThreadIds?.has(t.id)) ||
     (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnUserInput')));
   const waitingApproval =
     Boolean(waitingApprovalThreadIds?.has(t.id)) ||
     (t.status?.type === 'active' && Boolean(t.status.activeFlags?.includes('waitingOnApproval')));
-  const isRunning = t.status?.type === 'active';
+  const isRunning = t.status?.type === 'active' || (isSelected && activeTurnRunning);
   const label = (t.name || t.preview || tr('core.untitled')).replace(/\s+/g, ' ').trim();
   return (
     <div
       data-thread-id={t.id}
-      className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 transition ${
+      data-menu-open={menuOpen ? 'true' : undefined}
+      onContextMenu={(e) => {
+        if (!desktop) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onOpenContextMenu(t, rowKey, showArchived, e.clientX, e.clientY, selectBtnRef.current);
+      }}
+      className={`sidebar-thread-row group flex items-center gap-1 rounded-lg px-2 py-1.5 transition ${
         active
           ? 'bg-sky-500/15 text-sky-100 ring-1 ring-sky-500/30'
           : 'text-slate-300 hover:bg-slate-800/60'
       }`}
     >
       <button
+        ref={selectBtnRef}
         type="button"
         onClick={() => {
           onSelectThread(t.id);
@@ -133,30 +244,63 @@ function ThreadRow({ item: t, other, pins, receipts, activeThreadId, waitingUser
           </span>
         )}
       </button>
-      <span className="shrink-0 text-[10px] text-slate-500">
+      <span className="sidebar-row-time shrink-0 text-[10px] text-slate-500">
         {formatRelativeTime(t.updatedAt)}
       </span>
-      <button
-        type="button"
-        onClick={() => onForkThread(t.id)}
-        title={tr('core.forkThread')}
-        className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
-      >
-        <GitFork className="h-3 w-3" />
-      </button>
-      <button
-        type="button"
-        onClick={() => onArchiveThread(t.id, showArchived)}
-        title={showArchived ? tr('core.restore') : tr('core.archive')}
-        className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
-      >
-        <Archive className="h-3 w-3" />
-      </button>
+      <div className="sidebar-row-actions">
+        <button
+          type="button"
+          disabled={desktop && !connected}
+          onClick={(e) => {
+            e.stopPropagation();
+            onQuickFork(t.id);
+          }}
+          title={tr('core.forkThread')}
+          aria-label={tr('core.forkThread')}
+          className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
+        >
+          <GitFork className="h-3 w-3" />
+        </button>
+        <button
+          type="button"
+          disabled={desktop && (!connected || isRunning)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onQuickArchive(t.id, showArchived);
+          }}
+          title={showArchived ? tr('core.restore') : tr('core.archive')}
+          aria-label={showArchived ? tr('core.restore') : tr('core.archive')}
+          className="shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
+        >
+          {showArchived ? <ArchiveRestore className="h-3 w-3" /> : <Archive className="h-3 w-3" />}
+        </button>
+        <button
+          type="button"
+          aria-label={tr('dot.more')}
+          title={tr('dot.more')}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleMoreMenu(t, rowKey, showArchived, e.currentTarget);
+          }}
+          className="sidebar-row-more shrink-0 rounded p-1 text-slate-500 hover:bg-slate-700 hover:text-slate-200"
+        >
+          <Ellipsis className="h-3.5 w-3.5" />
+        </button>
+      </div>
     </div>
   );
 }
 
 export function Sidebar({
+  desktop,
+  connected = true,
+  activeTurnRunning = false,
+  dot,
+  dotActive = false,
+  onEnterDot,
+  onDismiss,
   mobileRefresh, settings,
   models, catalog, pageError, taskEpoch,
   threads,
@@ -172,9 +316,14 @@ export function Sidebar({
   onLoadMore,
   onSelectThread,
   onNewThread,
+  onPinThread,
+  onMarkThread,
+  onRenameThread,
+  onDeleteThread,
   onArchiveThread,
   onForkThread,
 }: Props) {
+  const isDesktop = desktop ?? (typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches);
   const returnToDot = useRef<(() => void) | null>(null);
   function onClose() {
     returnToDot.current = null;
@@ -182,8 +331,13 @@ export function Sidebar({
   }
   function dismissSidebar() {
     const resume = returnToDot.current;
-    onClose();
-    resume?.();
+    returnToDot.current = null;
+    if (onDismiss) {
+      onDismiss();
+    } else {
+      closeSidebar();
+      resume?.();
+    }
   }
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
@@ -194,13 +348,202 @@ export function Sidebar({
     try { localStorage.setItem(collapseKey, JSON.stringify(collapsed)); } catch { /* session only */ }
   }, [collapsed]);
   const [customCwd, setCustomCwd] = useState('');
-  useEffect(() => { if (newPathModal) setCustomCwd(devicePrefs().directory) }, [newPathModal]);
+  const newPathReturnFocusRef = useRef<HTMLElement | null>(null);
+  const wasNewPathOpenRef = useRef(false);
+  useEffect(() => {
+    if (newPathModal) {
+      if (!wasNewPathOpenRef.current) {
+        newPathReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
+      setCustomCwd(devicePrefs().directory);
+    } else if (wasNewPathOpenRef.current) {
+      restoreFocus(newPathReturnFocusRef.current);
+      newPathReturnFocusRef.current = null;
+    }
+    wasNewPathOpenRef.current = newPathModal;
+  }, [newPathModal]);
+
+  useEffect(() => {
+    if (!newPathModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setNewPathModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [newPathModal, setNewPathModal]);
 
   const list = showArchived ? archivedThreads : threads;
 
   const projects = useProjectOrder(open, loading);
   const [prefs,setPrefs] = useState(preferences);
   const [managing,setManaging] = useState(false);
+  const manageDialogRef = useRef<HTMLElement>(null);
+  const manageReturnFocusRef = useRef<HTMLElement | null>(null);
+  const wasManagingRef = useRef(false);
+  useEffect(() => {
+    if (managing) {
+      if (!wasManagingRef.current) {
+        manageReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
+      manageDialogRef.current?.focus({ preventScroll: true });
+    } else if (wasManagingRef.current) {
+      restoreFocus(manageReturnFocusRef.current);
+      manageReturnFocusRef.current = null;
+    }
+    wasManagingRef.current = managing;
+  }, [managing]);
+
+  useEffect(() => {
+    if (!managing) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setManaging(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [managing]);
+
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [menuBusy, setMenuBusy] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  const [modal, setModal] = useState<ActionModalState | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [modalError, setModalError] = useState('');
+  const [modalBusy, setModalBusy] = useState(false);
+  const modalRef = useRef<HTMLElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+
+  const [toast, setToast] = useState<{ text: string; tone?: 'error' } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = (text: string, tone?: 'error') => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    setToast({ text, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, tone === 'error' ? 2800 : 1800);
+  };
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
+  const closeMenu = (restore = false) => {
+    setMenu(null);
+    menuTriggerRef.current = null;
+    if (restore) {
+      const target = returnFocusRef.current;
+      returnFocusRef.current = null;
+      requestAnimationFrame(() => restoreFocus(target));
+    }
+  };
+
+  const closeModal = (restore = true) => {
+    if (modalBusy) return;
+    setModal(null);
+    setModalError('');
+    if (restore) {
+      const target = returnFocusRef.current;
+      returnFocusRef.current = null;
+      requestAnimationFrame(() => restoreFocus(target));
+    } else {
+      returnFocusRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (!isDesktop && menu) {
+      setMenu(null);
+      menuTriggerRef.current = null;
+    }
+  }, [isDesktop, menu]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const exists =
+      threads.some(t => t.id === menu.thread.id) ||
+      archivedThreads.some(t => t.id === menu.thread.id);
+    if (!exists) {
+      setMenu(null);
+      menuTriggerRef.current = null;
+    }
+  }, [menu, threads, archivedThreads]);
+
+  useLayoutEffect(() => {
+    if (!menu || !menuRef.current) return;
+    const el = menuRef.current;
+    const pad = 8;
+    const rect = el.getBoundingClientRect();
+    const rawLeft = menu.alignRight ? menu.x - rect.width : menu.x;
+    const left = Math.max(pad, Math.min(rawLeft, window.innerWidth - rect.width - pad));
+    const top = Math.max(pad, Math.min(menu.y, window.innerHeight - rect.height - pad));
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+    const first = el.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)');
+    first?.focus({ preventScroll: true });
+  }, [menu]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && menuRef.current?.contains(target)) return;
+      if (target && menuTriggerRef.current?.contains(target)) return;
+      closeMenu(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMenu(true);
+      }
+    };
+    const onDismiss = () => closeMenu(false);
+    const listEl = projects.list.current;
+    document.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onDismiss);
+    listEl?.addEventListener('scroll', onDismiss, { passive: true });
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onDismiss);
+      listEl?.removeEventListener('scroll', onDismiss);
+    };
+  }, [menu, projects.list]);
+
+  useEffect(() => {
+    if (!modal) return;
+    if (modal.kind === 'rename') {
+      renameInputRef.current?.focus({ preventScroll: true });
+      renameInputRef.current?.select();
+    } else {
+      modalRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    }
+  }, [modal]);
+
+  useEffect(() => {
+    if (!modal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !modalBusy) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeModal(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal, modalBusy]);
+
   const [path,setPath] = useState('');
   const [limits,setLimits] = useState<Record<string,number>>({});
   const save = (next: typeof prefs) => {
@@ -231,15 +574,78 @@ export function Sidebar({
   const section = (key: 'pins' | 'projects' | 'recent') => ({
     title: tr(`core.${key}`), expanded: !closed(key), toggle: () => toggle(key),
   });
-  const rowProps = { pins, receipts, activeThreadId, waitingUserInputThreadIds,
-    waitingApprovalThreadIds, onSelectThread, onClose, onArchiveThread, showArchived,
-    onForkThread: (id: string) => { returnToDot.current = null; onForkThread(id); } };
+  const handleQuickArchive = (id: string, unarchive?: boolean) => {
+    void Promise.resolve(onArchiveThread(id, unarchive)).catch((err) => {
+      alert(err instanceof Error ? err.message : tr('core.archiveError'));
+    });
+  };
+  const handleQuickFork = (id: string) => {
+    returnToDot.current = null;
+    void Promise.resolve(onForkThread(id)).catch((err) => {
+      alert(err instanceof Error ? err.message : tr('core.forkError'));
+    });
+  };
+  const handleOpenContextMenu = (
+    thread: ThreadSummary,
+    rowKey: string,
+    archived: boolean,
+    x: number,
+    y: number,
+    returnEl: HTMLElement | null,
+  ) => {
+    menuTriggerRef.current = null;
+    returnFocusRef.current = returnEl;
+    setMenu({ rowKey, thread, archived, x, y });
+  };
+  const handleToggleMoreMenu = (
+    thread: ThreadSummary,
+    rowKey: string,
+    archived: boolean,
+    button: HTMLButtonElement,
+  ) => {
+    if (menu?.rowKey === rowKey && menuTriggerRef.current === button) {
+      closeMenu(true);
+      return;
+    }
+    const bounds = button.getBoundingClientRect();
+    menuTriggerRef.current = button;
+    returnFocusRef.current = button;
+    setMenu({
+      rowKey,
+      thread,
+      archived,
+      x: bounds.right,
+      y: bounds.bottom + 4,
+      alignRight: true,
+    });
+  };
+  const rowProps = {
+    pins,
+    receipts,
+    activeThreadId,
+    waitingUserInputThreadIds,
+    waitingApprovalThreadIds,
+    onSelectThread,
+    onClose,
+    showArchived,
+    desktop: isDesktop,
+    dotActive,
+    connected,
+    activeTurnRunning,
+    onQuickArchive: handleQuickArchive,
+    onQuickFork: handleQuickFork,
+    onOpenContextMenu: handleOpenContextMenu,
+    onToggleMoreMenu: handleToggleMoreMenu,
+  };
   function renderThreads(items: ThreadSummary[], key: string, other = false) {
     const limitKey = (searching ? 'search:' : '') + key;
     const limit = key === 'pins' ? items.length : limits[limitKey] ?? 10;
     return (
       <div className={key.startsWith('dir:') ? 'mt-0.5 space-y-0.5 pl-3' : 'space-y-0.5 px-1'}>
-        {items.slice(0, limit).map(item => <ThreadRow key={item.id} item={item} other={other} {...rowProps} />)}
+        {items.slice(0, limit).map(item => {
+          const rowKey = `${key}:${item.id}`;
+          return <ThreadRow key={item.id} item={item} rowKey={rowKey} other={other} menuOpen={menu?.rowKey === rowKey} {...rowProps} />;
+        })}
         {items.length > limit && <button type="button" className="w-full rounded-lg py-2 text-xs text-sky-400 hover:bg-slate-800"
           onClick={() => setLimits(prev => ({...prev,[limitKey]:limit+10}))}>{tr('core.more')}</button>}
         {!items.length && !more && <p className="px-3 py-1 text-xs text-slate-500">
@@ -344,10 +750,10 @@ export function Sidebar({
         </div>}
 
         <div className="space-y-2 border-b border-slate-800/60 px-3 py-2.5 lg:space-y-1 lg:py-2">
-          <DotEntry onOpenSidebar={resume => {
+          <DotEntry dot={dot} active={dotActive} onOpenSidebar={resume => {
             returnToDot.current = resume;
             onOpenSidebar();
-          }} onEnter={() => { returnToDot.current = null; }} />
+          }} onEnter={() => { returnToDot.current = null; onEnterDot?.(); }} />
           <ScheduledTasks epoch={taskEpoch} visible={open} models={models} threads={threads} archivedThreads={archivedThreads} activeThreadId={activeThreadId}
             onOpenThread={id => { onSelectThread(id); onClose(); }} />
           <div className="relative">
@@ -430,14 +836,14 @@ export function Sidebar({
 
       {managing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={e=>{if(e.target===e.currentTarget)setManaging(false)}}>
-          <section role="dialog" aria-label={tr('core.manage')} className="max-h-[80dvh] w-full max-w-md overflow-auto rounded-2xl border border-slate-700 bg-[#111827] p-4 text-sm">
-            <div className="flex items-center justify-between font-semibold">{tr('core.manage')}<button aria-label={tr('core.closeManage')} className="p-2" onClick={()=>setManaging(false)}><X size={18}/></button></div>
-            <p className="mb-3 text-xs leading-5 text-slate-400">{tr('core.help')}</p>
+          <section ref={manageDialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={tr('core.manage')} className="sidebar-modal max-h-[80dvh] w-full max-w-md overflow-auto rounded-2xl p-4 text-sm shadow-2xl outline-none">
+            <div className="flex items-center justify-between font-semibold">{tr('core.manage')}<button type="button" aria-label={tr('core.closeManage')} className="sidebar-modal-close rounded-lg p-2" onClick={()=>setManaging(false)}><X size={18}/></button></div>
+            <p className="sidebar-modal-muted mb-3 text-xs leading-5">{tr('core.help')}</p>
             {[...names].filter(([dir])=>dir!==otherThreads).map(([dir,name])=>{
               const hidden = prefs.hidden.includes(dir);
-              return <button key={dir} className="flex w-full items-center gap-2 border-b border-slate-800 py-3 text-left"
+              return <button type="button" key={dir} className="sidebar-modal-divider sidebar-modal-row flex w-full items-center gap-2 border-b py-3 px-1 text-left rounded-md"
                 onClick={()=>save({...prefs,hidden:hidden?prefs.hidden.filter(d=>d!==dir):[...prefs.hidden,dir]})}>
-                <span className="min-w-0 flex-1 truncate">{name}<small className="block truncate text-slate-500">{dir}</small></span>
+                <span className="min-w-0 flex-1 truncate">{name}<small className="sidebar-modal-muted block truncate">{dir}</small></span>
                 <span className="text-xs text-sky-400">{hidden?tr('core.show'):tr('core.hide')}</span>
               </button>;
             })}
@@ -448,49 +854,365 @@ export function Sidebar({
               save({added:existing?prefs.added:[...prefs.added,dir],hidden:prefs.hidden.filter(d=>d!==existing)});
               setPath('');
             }}>
-              <input className="min-w-0 flex-1 rounded-lg bg-slate-950 p-2 text-xs" placeholder={tr('core.path')} value={path} onChange={e=>setPath(e.target.value)}/>
-              <button className="rounded-lg bg-sky-400 px-3 py-2 text-xs text-slate-950 disabled:opacity-40" disabled={!/^(?:[a-z]:[\\/]|\/)/i.test(path.trim())}>{tr('core.add')}</button>
+              <input className="sidebar-modal-input min-w-0 flex-1 rounded-lg p-2 text-xs" placeholder={tr('core.path')} value={path} onChange={e=>setPath(e.target.value)}/>
+              <button type="submit" className="sidebar-modal-primary rounded-lg px-3 py-2 text-xs font-medium disabled:opacity-40" disabled={!/^(?:[a-z]:[\\/]|\/)/i.test(path.trim())}>{tr('core.add')}</button>
             </form>
           </section>
         </div>
       )}
       {newPathModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#111827] p-5 shadow-2xl">
-            <h3 className="text-sm font-semibold text-slate-100">{tr('core.new')}</h3>
-            <p className="mt-1 text-xs text-slate-400">{tr('core.enterDir')}</p>
-            <input
-              type="text"
-              autoFocus
-              value={customCwd}
-              onChange={(e) => setCustomCwd(e.target.value)}
-              placeholder={tr('core.example')}
-              className="mt-3 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-sky-500"
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setNewPathModal(false)}
-                className="rounded-xl px-3 py-1.5 text-xs text-slate-400 hover:bg-slate-800"
-              >
-                {tr('core.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = customCwd.trim();
-                  if (!target) return;
-                  setNewPathModal(false);
-                  onNewThread(target);
-                  onClose();
-                }}
-                className="rounded-xl bg-sky-500 px-4 py-1.5 text-xs font-medium text-slate-950 hover:bg-sky-400"
-              >
-                {tr('core.new')}
-              </button>
-            </div>
-          </div>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          onClick={e => { if (e.target === e.currentTarget) setNewPathModal(false); }}
+        >
+          <section role="dialog" aria-modal="true" aria-label={tr('core.new')} className="sidebar-modal w-full max-w-md rounded-2xl p-5 shadow-2xl">
+            <h3 className="text-sm font-semibold">{tr('core.new')}</h3>
+            <p className="sidebar-modal-muted mt-1 text-xs">{tr('core.enterDir')}</p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const target = customCwd.trim();
+                if (!target) return;
+                setNewPathModal(false);
+                onNewThread(target);
+                onClose();
+              }}
+            >
+              <input
+                type="text"
+                autoFocus
+                value={customCwd}
+                onChange={(e) => setCustomCwd(e.target.value)}
+                placeholder={tr('core.example')}
+                className="sidebar-modal-input mt-3 w-full rounded-xl px-3 py-2 font-mono text-xs"
+              />
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNewPathModal(false)}
+                  className="sidebar-modal-cancel rounded-xl px-3 py-1.5 text-xs"
+                >
+                  {tr('core.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={!customCwd.trim()}
+                  className="sidebar-modal-primary rounded-xl px-4 py-1.5 text-xs font-medium disabled:opacity-40"
+                >
+                  {tr('core.new')}
+                </button>
+              </div>
+            </form>
+          </section>
         </div>
+      )}
+      {(() => {
+        if (!menu || !isDesktop) return null;
+        const thread = threads.find(t => t.id === menu.thread.id) || archivedThreads.find(t => t.id === menu.thread.id) || menu.thread;
+        const isArchived = archivedThreads.some(t => t.id === thread.id) || menu.archived;
+        const isPinned = pins.includes(thread.id);
+        const isUnread = !!receipts[thread.id]?.firstUnread;
+        const isRunning = thread.status?.type === 'active' || (thread.id === activeThreadId && activeTurnRunning);
+        const title = threadActionTitle(thread);
+
+        const runImmediate = async (action: () => Promise<void> | void, successToast?: string) => {
+          if (menuBusy) return;
+          setMenuBusy(true);
+          try {
+            await action();
+            closeMenu(true);
+            if (successToast) showToast(successToast);
+          } catch (err) {
+            closeMenu(true);
+            showToast(err instanceof Error ? err.message : tr('core.failed'), 'error');
+          } finally {
+            setMenuBusy(false);
+          }
+        };
+
+        const openSubModal = (kind: ActionModalState['kind']) => {
+          setMenu(null);
+          menuTriggerRef.current = null;
+          setModalError('');
+          if (kind === 'rename') setRenameValue(title);
+          setModal({ kind, thread });
+        };
+
+        const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+          const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+          if (!items.length) return;
+          const index = items.indexOf(document.activeElement as HTMLButtonElement);
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            items[(index + 1 + items.length) % items.length].focus();
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            items[(index - 1 + items.length) % items.length].focus();
+          } else if (e.key === 'Home') {
+            e.preventDefault();
+            items[0].focus();
+          } else if (e.key === 'End') {
+            e.preventDefault();
+            items[items.length - 1].focus();
+          } else if (e.key === 'Tab') {
+            e.preventDefault();
+            closeMenu(true);
+          }
+        };
+
+        return createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={tr('core.actions')}
+            data-sidebar-context-menu={thread.id}
+            style={{ left: `${menu.x}px`, top: `${menu.y}px` }}
+            onKeyDown={handleMenuKeyDown}
+            onContextMenu={e => e.preventDefault()}
+            className="sidebar-context-menu"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar-menu-item"
+              disabled={!connected || menuBusy || !onRenameThread}
+              onClick={() => openSubModal('rename')}
+            >
+              <Pencil />
+              {tr('core.rename')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar-menu-item"
+              disabled={!connected || isArchived || menuBusy || !onPinThread}
+              onClick={() => void runImmediate(() => onPinThread?.(thread.id))}
+            >
+              {isPinned ? <PinOff /> : <Pin />}
+              {isPinned ? tr('core.unpin') : tr('core.pin')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar-menu-item"
+              disabled={!connected || menuBusy || !onMarkThread}
+              onClick={() => void runImmediate(() => onMarkThread?.(thread.id))}
+            >
+              {isUnread ? <MailOpen /> : <Mail />}
+              {isUnread ? tr('core.read') : tr('core.unread')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar-menu-item"
+              disabled={!connected || isRunning || menuBusy}
+              onClick={() => void runImmediate(() => onArchiveThread(thread.id, isArchived))}
+            >
+              {isArchived ? <ArchiveRestore /> : <Archive />}
+              {isArchived ? tr('core.restore') : tr('core.archive')}
+            </button>
+            <hr role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar-menu-item"
+              disabled={menuBusy}
+              onClick={() => void runImmediate(() => copyText(title), tr('core.copied'))}
+            >
+              <Copy />
+              {tr('core.copyTitle')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar-menu-item"
+              disabled={menuBusy}
+              onClick={() => void runImmediate(() => copyText(thread.id), tr('core.copied'))}
+            >
+              <Copy />
+              {tr('core.copyId')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar-menu-item"
+              disabled={menuBusy || !thread.cwd}
+              onClick={() => void runImmediate(() => copyText(thread.cwd), tr('core.copied'))}
+            >
+              <Copy />
+              {tr('core.copyDir')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar-menu-item"
+              disabled={!connected || menuBusy}
+              onClick={() => openSubModal('fork')}
+            >
+              <GitFork />
+              {tr('core.fork')}
+            </button>
+            <hr role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              className="sidebar-menu-item sidebar-menu-danger"
+              disabled={!connected || isRunning || menuBusy || !onDeleteThread}
+              onClick={() => openSubModal('delete')}
+            >
+              <Trash2 />
+              {tr('core.delete')}
+            </button>
+          </div>,
+          document.body,
+        );
+      })()}
+      {(() => {
+        if (!modal) return null;
+        const thread = threads.find(t => t.id === modal.thread.id) || archivedThreads.find(t => t.id === modal.thread.id) || modal.thread;
+        const title = threadActionTitle(thread);
+        const isRunning = thread.status?.type === 'active' || (thread.id === activeThreadId && activeTurnRunning);
+
+        const runModalAction = async (action: () => Promise<void> | void, restoreAfter = true) => {
+          if (modalBusy) return;
+          setModalBusy(true);
+          setModalError('');
+          try {
+            await action();
+            setModal(null);
+            if (restoreAfter) {
+              const target = returnFocusRef.current;
+              returnFocusRef.current = null;
+              requestAnimationFrame(() => restoreFocus(target));
+            } else {
+              returnFocusRef.current = null;
+            }
+          } catch (err) {
+            setModalError(err instanceof Error ? err.message : tr('core.failed'));
+          } finally {
+            setModalBusy(false);
+          }
+        };
+
+        const dialogLabel =
+          modal.kind === 'rename'
+            ? tr('core.renameChat')
+            : modal.kind === 'fork'
+              ? tr('core.fork')
+              : tr('core.delete');
+
+        return createPortal(
+          <div
+            className="fixed inset-0 z-60 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+            onClick={e => { if (e.target === e.currentTarget) closeModal(true); }}
+          >
+            <section
+              ref={modalRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={dialogLabel}
+              className="sidebar-modal w-full max-w-sm rounded-2xl p-5 text-sm shadow-2xl"
+            >
+              <fieldset disabled={modalBusy} className="min-w-0">
+                {modal.kind === 'rename' && (
+                  <form
+                    className="space-y-4"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const next = renameValue.trim();
+                      if (!next || next === title || !onRenameThread) return;
+                      void runModalAction(() => onRenameThread(thread.id, next), true);
+                    }}
+                  >
+                    <h2 className="text-sm font-semibold">{tr('core.renameChat')}</h2>
+                    <input
+                      ref={renameInputRef}
+                      type="text"
+                      aria-label={tr('core.chatName')}
+                      value={renameValue}
+                      onChange={e => setRenameValue(e.target.value)}
+                      className="sidebar-modal-input w-full rounded-xl px-3 py-2 text-sm"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => closeModal(true)}
+                        className="sidebar-modal-cancel rounded-xl px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                      >
+                        {tr('core.cancel')}
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={!connected || !renameValue.trim() || renameValue.trim() === title}
+                        className="sidebar-modal-primary rounded-xl px-4 py-1.5 text-xs font-medium disabled:opacity-40"
+                      >
+                        {tr('core.save')}
+                      </button>
+                    </div>
+                  </form>
+                )}
+                {modal.kind === 'fork' && (
+                  <div className="space-y-4">
+                    <h2 className="break-words text-sm font-semibold">{tr('core.forkQuestion', { title })}</h2>
+                    <p className="sidebar-modal-muted text-xs leading-5">{tr('core.forkHint')}</p>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => closeModal(true)}
+                        className="sidebar-modal-cancel rounded-xl px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                      >
+                        {tr('core.cancel')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!connected}
+                        onClick={() => {
+                          returnToDot.current = null;
+                          void runModalAction(() => onForkThread(thread.id), false);
+                        }}
+                        className="sidebar-modal-primary rounded-xl px-4 py-1.5 text-xs font-medium disabled:opacity-40"
+                      >
+                        {tr('core.createFork')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {modal.kind === 'delete' && (
+                  <div className="space-y-4">
+                    <h2 className="break-words text-sm font-semibold">{tr('core.deleteQuestion', { title })}</h2>
+                    <p className="sidebar-modal-muted text-xs leading-5">{tr('core.deleteHint')}</p>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => closeModal(true)}
+                        className="sidebar-modal-cancel rounded-xl px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+                      >
+                        {tr('core.cancel')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!connected || isRunning || !onDeleteThread}
+                        onClick={() => void runModalAction(() => onDeleteThread?.(thread.id), false)}
+                        className="sidebar-modal-danger rounded-xl px-4 py-1.5 text-xs font-medium disabled:opacity-40"
+                      >
+                        {tr('core.confirm')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </fieldset>
+              {modalBusy && <p role="status" className="sidebar-modal-muted mt-2 text-xs">{tr('core.busy')}</p>}
+              {modalError && <p role="alert" className="mt-2 break-words text-xs text-rose-400">{modalError}</p>}
+            </section>
+          </div>,
+          document.body,
+        );
+      })()}
+      {toast && createPortal(
+        <span role={toast.tone === 'error' ? 'alert' : 'status'} data-tone={toast.tone} className="sidebar-toast">
+          {toast.text}
+        </span>,
+        document.body,
       )}
     </>
   );

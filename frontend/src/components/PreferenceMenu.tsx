@@ -26,13 +26,17 @@ export function PreferenceMenu({ title, value, options, onChange, selected, disa
         onClick={(e) => {
           const el = ref.current!
           const box = e.currentTarget.getBoundingClientRect()
+          const desktop = window.matchMedia('(min-width: 1024px)').matches
+          const count = Object.keys(options).length + (selected ? 1 : 0)
+          const itemHeight = desktop ? 34 : 48
+          const gap = desktop ? 4 : 0
           const below = innerHeight - box.bottom
-          const down = below >= Math.min(360, Object.keys(options).length * 48 + 20) || below > box.top
+          const down = below >= Math.min(360, count * itemHeight + 20) || below > box.top
           Object.assign(el.style, {
             right: Math.max(10, innerWidth - box.right) + 'px',
-            top: down ? box.bottom + 'px' : 'auto',
-            bottom: down ? 'auto' : innerHeight - box.top + 'px',
-            maxHeight: Math.max(96, (down ? below : box.top) - 12) + 'px',
+            top: down ? box.bottom + gap + 'px' : 'auto',
+            bottom: down ? 'auto' : innerHeight - box.top + gap + 'px',
+            maxHeight: Math.max(96, (down ? below : box.top) - 12 - gap) + 'px',
           })
         }}
       >
@@ -52,6 +56,7 @@ export function PreferenceMenu({ title, value, options, onChange, selected, disa
       >
         {selected && (
           <button
+            type="button"
             onClick={() => {
               onChange('')
               ref.current?.hidePopover()
@@ -64,6 +69,7 @@ export function PreferenceMenu({ title, value, options, onChange, selected, disa
           const checked = selected ? selected.includes(k) : value === k
           return (
             <button
+              type="button"
               key={k}
               aria-pressed={checked}
               disabled={locked?.includes(k)}

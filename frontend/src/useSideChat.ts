@@ -90,6 +90,16 @@ export function useSideChat(props: SideChatProps, open: boolean) {
   }
   const sending = useRef(false);
   const ready = useRef('');
+  const prevParent = useRef(parent.id);
+  useEffect(() => {
+    if (prevParent.current === parent.id) return;
+    prevParent.current = parent.id;
+    ready.current = '';
+    setCurrent(null);
+    setHistory([]);
+    setError('');
+    setLoading(false);
+  }, [parent.id]);
   const key = current ?? '';
   const turns = timelines[key] ?? [];
   const active = [...turns].reverse().find(turn => turn.status === 'inProgress');

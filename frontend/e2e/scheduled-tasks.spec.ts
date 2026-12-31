@@ -49,7 +49,7 @@ async function launch(page:Page, preset = 'oled', beforeClick?: () => Promise<vo
   await beforeClick?.()
   await entry.click()
   const panel = page.getByRole('dialog',{name:'定时任务',exact:true})
-  await expect(panel.getByText(fixture.name,{exact:true})).toBeVisible()
+  await expect(panel.locator('.task-list').getByText(fixture.name,{exact:true})).toBeVisible()
   return {panel,calls}
 }
 
@@ -103,8 +103,17 @@ test('task details, schedule, new chat settings and retained draft after conflic
 
 test('task edit preserves bounded rules, desktop creates a separate task',async ({page}) => {
   await page.setViewportSize({width:1280,height:800})
-  const {panel,calls} = await launch(page,'codex')
-  await panel.getByText('单次提醒',{exact:true}).click()
+  let historyBefore = 0
+  const {panel,calls} = await launch(page,'codex', async () => {
+    historyBefore = await page.evaluate(() => history.length)
+  })
+  // Desktop auto-selects first task and does not push history state
+  await expect(panel.getByRole('heading',{name:fixture.name,exact:true})).toBeVisible()
+  expect(await page.evaluate(() => history.state?.scheduledTasks ?? false)).toBe(false)
+  expect(await page.evaluate(() => history.length)).toBe(historyBefore)
+
+  await panel.locator('.task-list').getByText('单次提醒',{exact:true}).click()
+  await expect(panel.getByRole('heading',{name:'单次提醒',exact:true})).toBeVisible()
   await panel.getByRole('button',{name:'更多操作'}).click()
   await panel.getByRole('button',{name:'编辑任务'}).click()
   await expect(panel.getByLabel('重复')).toHaveValue('DAILY')
@@ -113,15 +122,18 @@ test('task edit preserves bounded rules, desktop creates a separate task',async 
   await panel.getByText('保存',{exact:true}).click()
   await expect(panel.getByText('新说明')).toBeVisible()
   expect(calls[0].task.rrule).toContain('BYSECOND=45;UNTIL=')
-  await panel.getByRole('button',{name:'返回'}).click()
+
   await panel.getByRole('button',{name:'新建任务'}).click()
   await panel.getByLabel('任务名称').fill('新的提醒')
   await panel.getByLabel('说明').fill('通知我')
   await panel.getByText('保存',{exact:true}).click()
-  await expect(panel.getByText('新的提醒',{exact:true})).toBeVisible()
+  await expect(panel.locator('.task-list').getByText('新的提醒',{exact:true})).toBeVisible()
+  await expect(panel.getByRole('heading',{name:'新的提醒',exact:true})).toBeVisible()
   expect(calls[1].task).toMatchObject({id:'',targetThreadId:'parent',kind:'heartbeat'})
-  await page.goBack()
+
+  await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'定时任务',exact:true})).toBeFocused()
 })
 
 test('mobile editor keeps long targets and save inside the viewport', async ({page}) => {
@@ -329,4 +341,153 @@ test('restores chat behind tasks without waiting for models or archives', async 
   await page.getByRole('button',{name:'定时任务',exact:true}).click()
   await panel.getByRole('button',{name:'返回'}).click()
   await expect(draft).toHaveValue('保留草稿')
+})
+
+test('desktop two-column layout, draft guard, backdrop close and empty state', async ({page}) => {
+  await page.setViewportSize({width:1280,height:800})
+  const {panel} = await launch(page,'codex')
+
+  // Centered modal geometry and split panes
+  const dialogBox = (await panel.boundingBox())!
+  const sidebarBox = (await panel.locator('.tasks-sidebar').boundingBox())!
+  const mainBox = (await panel.locator('.tasks-main').boundingBox())!
+  expect(dialogBox.width).toBeLessThanOrEqual(1080)
+  expect(dialogBox.width).toBeGreaterThan(900)
+  expect(dialogBox.x).toBeGreaterThan(20)
+  expect(dialogBox.y).toBeGreaterThan(10)
+  expect(sidebarBox.width).toBeGreaterThanOrEqual(320)
+  expect(sidebarBox.width).toBeLessThanOrEqual(360)
+  expect(mainBox.x).toBeGreaterThanOrEqual(sidebarBox.x + sidebarBox.width - 2)
+  expect(mainBox.width).toBeGreaterThan(500)
+
+  // First item auto-selected
+  await expect(panel.locator('.task-item-active .task-info')).toHaveAttribute('aria-current', 'true')
+  await expect(panel.getByRole('heading', {name: fixture.name, exact: true})).toBeVisible()
+
+  // Dirty inline draft guards switching tasks and Escape close
+  await panel.getByRole('button', {name: '任务名称'}).click()
+  await panel.getByLabel('任务名称').fill('未保存修改')
+  page.once('dialog', d => d.dismiss())
+  await panel.locator('.task-list').getByText('单次提醒', {exact: true}).click()
+  await expect(panel.getByLabel('任务名称')).toHaveValue('未保存修改')
+
+  page.once('dialog', d => d.accept())
+  await panel.locator('.task-list').getByText('单次提醒', {exact: true}).click()
+  await expect(panel.getByRole('heading', {name: '单次提醒', exact: true})).toBeVisible()
+
+  // Clicking backdrop closes window and restores focus to sidebar button
+  await page.mouse.click(12, 12)
+  await expect(panel).toHaveCount(0)
+  await expect(page.getByRole('button', {name: '定时任务', exact: true})).toBeFocused()
+
+  // Delete all tasks via UI? Test clean empty state directly with empty list
+  await page.unroute(/^https?:\/\/[^/]+\/api\//)
+  await page.route(/^https?:\/\/[^/]+\/api\//, route => {
+    if (!route.request().url().endsWith('/api/tasks')) return route.fulfill({json:{authEnabled:false,configured:false,projects:[],assignments:{}}})
+    return route.fulfill({json:{tasks:[]}})
+  })
+  await page.getByRole('button', {name: '定时任务', exact: true}).click()
+  await panel.getByRole('button', {name: '刷新任务'}).click()
+  const emptyPane = panel.locator('.tasks-empty-pane')
+  await expect(emptyPane).toBeVisible()
+  await emptyPane.getByRole('button', {name: '新建任务'}).click()
+  await expect(panel.getByRole('heading', {name: '新建任务', exact: true})).toBeVisible()
+})
+
+test('desktop anchored action menu, centered confirm modal, and anchored model picker', async ({page}) => {
+  await page.setViewportSize({width:1280,height:800})
+  const {panel} = await launch(page,'paper')
+
+  // 1. Anchored action menu
+  const moreBtn = panel.getByRole('button', {name: '更多操作'})
+  const moreBox = (await moreBtn.boundingBox())!
+  await moreBtn.click()
+  const menu = panel.locator('.task-sheet[data-mode="menu"]')
+  await expect(menu).toBeVisible()
+  await expect(menu.locator('.task-grip')).toBeHidden()
+  const menuBox = (await menu.boundingBox())!
+  expect(menuBox.width).toBeGreaterThanOrEqual(176)
+  expect(menuBox.width).toBeLessThanOrEqual(210)
+  expect(menuBox.x).toBeGreaterThanOrEqual(8)
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(1280 - 8)
+  expect(menuBox.y).toBeGreaterThanOrEqual(moreBox.y + moreBox.height - 2)
+  expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(800 - 8)
+
+  // Keyboard navigation inside menu & Escape restores focus without closing outer dialog
+  await expect(menu.getByRole('button', {name: '编辑任务'})).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(menu.getByRole('button', {name: '立即运行'})).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(menu.getByRole('button', {name: '编辑任务'})).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(panel).toBeVisible()
+  await expect(moreBtn).toBeFocused()
+
+  // 2. Centered confirm modal via keyboard Enter on Delete
+  await moreBtn.click()
+  await page.keyboard.press('ArrowUp')
+  await expect(menu.getByRole('button', {name: '删除'})).toBeFocused()
+  await page.keyboard.press('Enter')
+  const confirmModal = panel.locator('.task-sheet[data-mode="delete"]')
+  await expect(confirmModal).toBeVisible()
+  await expect(confirmModal.locator('.task-grip')).toBeHidden()
+  const confirmBox = (await confirmModal.boundingBox())!
+  expect(confirmBox.width).toBeLessThanOrEqual(404)
+  // Horizontally and vertically centered in 1280x800 viewport
+  expect(Math.abs((confirmBox.x + confirmBox.width / 2) - 640)).toBeLessThan(20)
+  expect(Math.abs((confirmBox.y + confirmBox.height / 2) - 400)).toBeLessThan(40)
+  await page.keyboard.press('Escape')
+  await expect(confirmModal).toHaveCount(0)
+  await expect(panel).toBeVisible()
+  await expect(moreBtn).toBeFocused()
+
+  // 3. Anchored model picker inside inline settings
+  await panel.locator('.task-fields').click()
+  await panel.getByLabel('执行方式').selectOption('cron')
+  const modelBtn = panel.locator('.te-model')
+  const modelBtnBox = (await modelBtn.boundingBox())!
+  await modelBtn.click()
+  const picker = panel.locator('.task-sheet.task-model-picker')
+  await expect(picker).toBeVisible()
+  await expect(picker.locator('.task-grip')).toBeHidden()
+  const pickerBox = (await picker.boundingBox())!
+  expect(pickerBox.width).toBeGreaterThanOrEqual(190)
+  expect(pickerBox.width).toBeLessThanOrEqual(290)
+  expect(pickerBox.x).toBeGreaterThanOrEqual(8)
+  expect(pickerBox.x + pickerBox.width).toBeLessThanOrEqual(1280 - 8)
+  expect(pickerBox.y + pickerBox.height).toBeLessThanOrEqual(800 - 8)
+  expect(Math.abs((pickerBox.x + pickerBox.width) - (modelBtnBox.x + modelBtnBox.width))).toBeLessThan(16)
+
+  // ArrowDown + Enter selects Demo and restores focus to .te-model
+  await page.keyboard.press('ArrowDown')
+  await expect(picker.getByRole('button', {name: 'Demo', exact: true})).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(picker).toBeHidden()
+  await expect(modelBtn).toContainText('Demo')
+  await expect(modelBtn).toBeFocused()
+
+  // Re-open and Esc closes picker only, keeping outer modal open
+  await modelBtn.click()
+  await expect(picker).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeHidden()
+  await expect(panel).toBeVisible()
+  await expect(modelBtn).toBeFocused()
+})
+
+test('mobile-to-desktop resize cleans up history safely on close', async ({page}) => {
+  await page.setViewportSize({width:390,height:844})
+  const {panel} = await launch(page,'oled')
+  expect(await page.evaluate(() => history.state?.scheduledTasks)).toBe(true)
+
+  // Resize across 1024px into desktop two-column mode
+  await page.setViewportSize({width:1280,height:800})
+  await expect(panel.locator('.tasks-sidebar')).toBeVisible()
+  await expect(panel.getByRole('heading', {name: fixture.name, exact: true})).toBeVisible()
+
+  // Close via X cleans up the history entry cleanly
+  await panel.locator('.tasks-close-btn').click()
+  await expect(panel).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => history.state?.scheduledTasks ?? false)).toBe(false)
 })

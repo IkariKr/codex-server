@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Clock3, Check, ChevronDown, MessageSquare, Bell, Search, AlertTriangle } from 'lucide-react'
 import { t } from '../i18n'
 import { levels } from '../modelSelection'
@@ -8,6 +8,54 @@ import {
   workdaysCodes, normalizeDays, isWorkdays, isValidInterval, isValidTime,
   type Frequency, type Task, type Rule,
 } from './taskSchedule'
+
+const DESKTOP_QUERY = '(min-width: 1024px)'
+function subscribeDesktop(onStoreChange: () => void) {
+  const media = window.matchMedia(DESKTOP_QUERY)
+  media.addEventListener('change', onStoreChange)
+  return () => media.removeEventListener('change', onStoreChange)
+}
+function getDesktopSnapshot() {
+  return window.matchMedia(DESKTOP_QUERY).matches
+}
+
+function positionModelPicker(panel: HTMLDialogElement, anchor: HTMLElement) {
+  const margin = 8
+  const gap = 6
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const anchorRect = anchor.getBoundingClientRect()
+  const desiredWidth = Math.max(196, Math.min(280, Math.round(anchorRect.width)))
+  const width = Math.min(desiredWidth, vw - margin * 2)
+  panel.style.setProperty('--sheet-width', `${width}px`)
+
+  const panelRect = panel.getBoundingClientRect()
+  const panelW = panelRect.width || width
+  const panelH = panelRect.height || 180
+
+  let left = anchorRect.right - panelW
+  if (left + panelW > vw - margin) left = vw - panelW - margin
+  if (left < margin) left = margin
+
+  const spaceBelow = vh - anchorRect.bottom - gap - margin
+  const spaceAbove = anchorRect.top - gap - margin
+  const cap = Math.min(320, vh - margin * 2)
+  let top: number
+  let maxHeight: number
+  if (panelH <= spaceBelow || spaceBelow >= spaceAbove) {
+    top = anchorRect.bottom + gap
+    maxHeight = Math.max(120, Math.min(cap, vh - top - margin))
+  } else {
+    maxHeight = Math.max(120, Math.min(cap, spaceAbove))
+    top = Math.max(margin, anchorRect.top - gap - Math.min(panelH, maxHeight))
+  }
+  const renderedH = Math.min(panelH, maxHeight)
+  if (top + renderedH > vh - margin) top = Math.max(margin, vh - margin - renderedH)
+
+  panel.style.setProperty('--sheet-top', `${Math.round(top)}px`)
+  panel.style.setProperty('--sheet-left', `${Math.round(left)}px`)
+  panel.style.setProperty('--sheet-max-h', `${Math.round(maxHeight)}px`)
+}
 
 type Props = {
   section?: 'full' | 'name' | 'settings' | 'prompt'
@@ -67,12 +115,82 @@ export function TaskEditor({ task, threads, models, busy, onChange, onSave, sect
   const lastValidRule = useRef(task.rrule)
   if (task.rrule.trim()) lastValidRule.current = task.rrule
 
+  const isDesktop = useSyncExternalStore(subscribeDesktop, getDesktopSnapshot)
   const picker = useRef<HTMLDialogElement>(null)
+  const modelBtn = useRef<HTMLButtonElement>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const inline = section === 'settings'
   const cron = task.kind === 'cron'
   const model = models.find(m => m.model === task.model)
   const options = model ? levels(model) : []
   const update = (patch: Partial<Task>) => onChange({ ...task, ...patch })
+
+  useLayoutEffect(() => {
+    const panel = picker.current
+    const anchor = modelBtn.current
+    if (!panel || !pickerOpen) return
+    if (!isDesktop || !anchor) {
+      panel.style.removeProperty('--sheet-top')
+      panel.style.removeProperty('--sheet-left')
+      panel.style.removeProperty('--sheet-width')
+      panel.style.removeProperty('--sheet-max-h')
+      return
+    }
+    const updatePos = () => {
+      if (panel.open && anchor.isConnected) positionModelPicker(panel, anchor)
+    }
+    updatePos()
+    const observer = new ResizeObserver(updatePos)
+    observer.observe(anchor)
+    observer.observe(panel)
+    window.addEventListener('resize', updatePos)
+    window.addEventListener('scroll', updatePos, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', updatePos)
+      window.removeEventListener('scroll', updatePos, true)
+    }
+  }, [pickerOpen, isDesktop, models.length])
+
+  useEffect(() => {
+    if (!pickerOpen || !isDesktop) return
+    const panel = picker.current
+    if (!panel?.open) return
+    const active = panel.querySelector<HTMLButtonElement>('section > button[aria-pressed="true"]:not(:disabled)')
+      ?? panel.querySelector<HTMLButtonElement>('section > button:not(.task-grip):not(:disabled)')
+    active?.focus({ preventScroll: true })
+  }, [pickerOpen, isDesktop])
+
+  function openModelPicker() {
+    const panel = picker.current
+    if (!panel || panel.open) return
+    setPickerOpen(true)
+    panel.showModal()
+  }
+
+  function closeModelPicker() {
+    const panel = picker.current
+    if (panel?.open) panel.close()
+  }
+
+  function handlePickerKeyDown(e: ReactKeyboardEvent<HTMLDialogElement>) {
+    if (!isDesktop || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+    const items = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>('section > button:not(.task-grip):not(:disabled)'),
+    )
+    if (!items.length) return
+    e.preventDefault()
+    const index = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next =
+      e.key === 'ArrowDown'
+        ? (index + 1) % items.length
+        : e.key === 'ArrowUp'
+          ? (index <= 0 ? items.length - 1 : index - 1)
+          : e.key === 'Home'
+            ? 0
+            : items.length - 1
+    items[next]?.focus({ preventScroll: true })
+  }
 
   function syncRule(nextRule: Rule, deadlineEnabled: boolean, datePart: string, timePart: string) {
     let until: string | undefined
@@ -278,23 +396,30 @@ export function TaskEditor({ task, threads, models, busy, onChange, onSave, sect
             </label>
             {inline ? <>
               <div className="task-row"><span className="te-label">{t('tasks.model')}</span>
-                <button type="button" className="te-model" aria-haspopup="dialog"
-                  onClick={() => picker.current?.showModal()}>
+                <button ref={modelBtn} type="button" className="te-model" aria-haspopup="dialog" aria-expanded={pickerOpen}
+                  onClick={openModelPicker}>
                   <span className="truncate">{model?.displayName || task.model || t('tasks.default')}</span><ChevronDown size={16}/>
                 </button>
               </div>
-              <dialog className="task-sheet" ref={picker} aria-label={t('tasks.model')}
-                onClick={e => { if (e.target === e.currentTarget) picker.current?.close() }}>
+              <dialog className="task-sheet task-model-picker" data-mode="picker" ref={picker} aria-label={t('tasks.model')}
+                onCancel={e => { e.preventDefault(); closeModelPicker() }}
+                onClose={() => {
+                  setPickerOpen(false)
+                  const btn = modelBtn.current
+                  if (btn?.isConnected && !btn.disabled) btn.focus({ preventScroll: true })
+                }}
+                onKeyDown={handlePickerKeyDown}
+                onClick={e => { if (e.target === e.currentTarget) closeModelPicker() }}>
                 <section>
-                  <button type="button" className="task-grip" aria-label={t('core.close')} onClick={() => picker.current?.close()}><span/></button>
+                  <button type="button" className="task-grip" aria-label={t('core.close')} onClick={closeModelPicker}><span/></button>
                   <p className="task-secondary">{t('tasks.model')}</p>
                   {[{ model: '', displayName: t('tasks.default') }, ...models].map(m =>
                     <button type="button" key={m.model} aria-pressed={task.model === m.model} onClick={() => {
                       selectModel(m.model)
-                      picker.current?.close()
+                      closeModelPicker()
                     }}>
                       <span className="truncate">{m.displayName || m.model}</span>
-                      {task.model === m.model && <Check size={18}/>}
+                      {task.model === m.model && <Check size={16}/>}
                     </button>)}
                 </section>
               </dialog>

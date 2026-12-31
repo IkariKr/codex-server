@@ -11,3 +11,179 @@
 .dot-room .dot-track time{text-align:left;margin:6px 0 0;color:#aaa}
 .dot-room .dot-detail textarea{max-height:min(25dvh,128px)}
 .dot-step-marker.dot-step-incomplete{background:#030303;color:#bbb}
+
+/* Embedded desktop task detail inside the right side pane */
+.dot-detail.dot-detail-embedded {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  background: var(--theme-panel);
+  color: var(--theme-fg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dot-detail.dot-detail-embedded {
+    animation: dot-detail-in 140ms ease-out;
+  }
+  @keyframes dot-detail-in {
+    from {
+      opacity: 0.4;
+      transform: translateX(8px);
+    }
+  }
+}
+
+.dot-detail.dot-detail-embedded nav {
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  gap: 8px;
+  max-width: none;
+  margin: 0;
+  height: 52px;
+  padding: 0 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
+  background: var(--theme-panel);
+  font-size: 0.875rem;
+}
+
+.dot-detail.dot-detail-embedded nav button {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--theme-muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.dot-detail.dot-detail-embedded nav button:hover:not(:disabled) {
+  background: var(--theme-card);
+  color: var(--theme-fg);
+}
+
+.dot-detail.dot-detail-embedded .dot-detail-scroll {
+  padding: 16px 16px 20px;
+}
+
+.dot-detail.dot-detail-embedded .dot-detail-scroll > div {
+  max-width: none;
+}
+
+.dot-detail.dot-detail-embedded .dot-detail-title {
+  text-align: left;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--theme-fg);
+}
+
+.dot-detail.dot-detail-embedded .dot-detail-desc {
+  margin-block: 10px 14px;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--theme-muted);
+}
+
+.dot-detail.dot-detail-embedded .dot-detail-section {
+  margin-bottom: 16px;
+  padding-top: 16px;
+  border-color: color-mix(in srgb, var(--theme-border) 65%, transparent);
+  font-size: 0.875rem;
+  color: var(--theme-fg);
+}
+
+.dot-detail.dot-detail-embedded .dot-track li {
+  padding: 0 0 20px 30px;
+}
+
+.dot-detail.dot-detail-embedded .dot-track li:not(:last-child)::before {
+  background: var(--theme-border);
+}
+
+.dot-detail.dot-detail-embedded .dot-step-marker {
+  background: var(--theme-fg);
+  color: var(--theme-bg);
+  box-shadow: 0 0 0 4px var(--theme-panel);
+}
+
+.dot-detail.dot-detail-embedded .dot-step-marker.dot-step-incomplete {
+  background: var(--theme-panel);
+  color: var(--theme-muted);
+}
+
+.dot-detail.dot-detail-embedded .dot-track li:has(button)::after {
+  background: var(--theme-muted);
+  box-shadow: 0 0 0 4px var(--theme-panel);
+}
+
+.dot-detail.dot-detail-embedded .dot-track time {
+  color: var(--theme-muted);
+}
+
+.dot-detail.dot-detail-embedded footer {
+  max-width: none;
+  margin: 0;
+  padding: 10px 12px 12px;
+  flex-shrink: 0;
+  border-top: 1px solid color-mix(in srgb, var(--theme-border) 70%, transparent);
+  background: var(--theme-panel);
+}
+
+html .dot-room.dot-desktop .dot-detail.dot-detail-embedded footer form,
+html:is([data-palette], .contrast-enhanced) .dot-room.dot-desktop .dot-detail.dot-detail-embedded footer form {
+  background: var(--theme-bg);
+  color: var(--theme-fg);
+  border: 1px solid var(--theme-border);
+  border-radius: 14px;
+  padding: 5px 6px 5px 12px;
+  gap: 6px;
+}
+
+.dot-room.dot-desktop .dot-detail.dot-detail-embedded footer form:focus-within {
+  border-color: color-mix(in srgb, var(--theme-accent) 60%, var(--theme-border));
+}
+
+.dot-room.dot-desktop .dot-detail.dot-detail-embedded textarea {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  padding: 5px 0;
+  color: var(--theme-fg);
+}
+
+.dot-room.dot-desktop .dot-detail.dot-detail-embedded textarea::placeholder {
+  color: var(--theme-muted);
+}
+
+html .dot-room.dot-desktop .dot-detail.dot-detail-embedded footer form button,
+html:is([data-palette], .contrast-enhanced) .dot-room.dot-desktop .dot-detail.dot-detail-embedded footer form button {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--theme-accent);
+  color: var(--theme-on-accent);
+}
+
+html .dot-room.dot-desktop .dot-detail.dot-detail-embedded footer form button:disabled,
+html:is([data-palette], .contrast-enhanced) .dot-room.dot-desktop .dot-detail.dot-detail-embedded footer form button:disabled {
+  background: var(--theme-card);
+  color: var(--theme-muted);
+  opacity: 0.55;
+}
+
+/* Four-theme refinements for embedded detail */
+html.light .dot-detail.dot-detail-embedded .dot-detail-warn,
+html.light .dot-detail.dot-detail-embedded .text-orange-400 {
+  color: #c2410c;
+}
+
+html[data-palette='oled']:not(.contrast-enhanced) .dot-room.dot-desktop .dot-detail.dot-detail-embedded footer form {
+  background: var(--theme-card);
+  border-color: var(--theme-border);
+}
+
+html.contrast-enhanced .dot-detail.dot-detail-embedded nav,
+html.contrast-enhanced .dot-detail.dot-detail-embedded .dot-detail-section,
+html.contrast-enhanced .dot-detail.dot-detail-embedded footer {
+  border-color: var(--theme-border);
+}
