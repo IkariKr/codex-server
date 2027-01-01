@@ -26,16 +26,39 @@ function saved() {
   return [];
 }
 
+// Convert computed colors (including color-mix) to sRGB for Android.
+function sheetColors() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return [];
+  const probe = document.createElement('span');
+  document.body.appendChild(probe);
+  try {
+    return ['panel','fg','muted'].map(key => {
+      probe.style.color = 'var(--theme-' + key + ')';
+      ctx.fillStyle = getComputedStyle(probe).color;
+      ctx.fillRect(0,0,1,1);
+      const [r,g,b] = ctx.getImageData(0,0,1,1).data;
+      return (r << 16) | (g << 8) | b;
+    });
+  } finally { probe.remove(); }
+}
+
 export function DevicePicker({name, online}: {name?:string; online:boolean}) {
   const [open,setOpen] = useState(false);
   useEffect(() => {
+    native.CodexHosts?.postMessage(online ? 'socket:open' : 'socket:closed');
     if (online && name) native.CodexHosts?.postMessage('name:' + name.slice(0,255));
   },[online,name]);
   const label = name || location.hostname;
   return <>
     <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-xl text-left hover:bg-(--theme-card)"
       title={location.origin} aria-haspopup="dialog" onClick={() => {
-        if (native.CodexHosts) native.CodexHosts.postMessage('open');
+        if (native.CodexHosts) {
+          try { native.CodexHosts.postMessage('colors:' + sheetColors().join(',')); }
+          finally { native.CodexHosts.postMessage('open'); }
+        }
         else if (native.CodexDevice) native.CodexDevice.postMessage('settings');
         else setOpen(true);
       }}>

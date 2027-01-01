@@ -47,6 +47,7 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".CancelDownload" android:exported="false" />
         <service android:name=".LiveNotifications" android:exported="false"
             android:foregroundServiceType="dataSync" />
 

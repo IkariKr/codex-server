@@ -32,9 +32,38 @@ final class DeviceSheet extends Dialog {
     private final LinearLayout rows;
     private AlertDialog confirmation;
     private boolean switching;
+    private final int foreground, muted;
+    private final boolean dark;
+    private TextView currentStatus;
+    private Boolean connected;
+
+    static int[] parseColors(String message) {
+        if (message.length() > 26) return null;
+        String[] parts = message.split(",",-1);
+        if (parts.length != 3) return null;
+        int[] colors = new int[3];
+        for (int i=0;i<3;i++) {
+            if (!parts[i].matches("[0-9]{1,8}")) return null;
+            int value = Integer.parseInt(parts[i]);
+            if (value > 0xffffff) return null;
+            colors[i] = 0xff000000 | value;
+        }
+        return colors;
+    }
+
+    void setConnected(boolean online) {
+        connected = online;
+        if (currentStatus != null) status(currentStatus,online ? "在线" : "未连接");
+    }
+
+    private void status(TextView view, String state) {
+        view.setText(state);
+        view.setTextColor("在线".equals(state) ? (dark ? 0xff34d399 : 0xff047857) : muted);
+    }
+
     private final ScheduledExecutorService probes = Executors.newScheduledThreadPool(4);
 
-    DeviceSheet(SessionActivity activity, String origin) {
+    DeviceSheet(SessionActivity activity, String origin, int[] colors, Boolean socket) {
         super(activity, androidx.appcompat.R.style.Theme_AppCompat_DayNight_Dialog);
         host = activity;
         current = origin;
@@ -50,7 +79,13 @@ final class DeviceSheet extends Dialog {
         setCanceledOnTouchOutside(true);
         LinearLayout panel = column();
         GradientDrawable surface = new GradientDrawable();
-        surface.setColor(Color.parseColor((host.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES ? "#17171c" : "#f9fafb"));
+        connected = socket;
+        int mode = host.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        dark = colors == null ? mode == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            : androidx.core.graphics.ColorUtils.calculateLuminance(colors[0]) < .4;
+        surface.setColor(colors == null ? (dark ? 0xff17171c : 0xfff9fafb) : colors[0]);
+        foreground = colors == null ? (dark ? Color.WHITE : 0xff18181b) : colors[1];
+        muted = colors == null ? (dark ? 0xffaaa9ae : 0xff52525b) : colors[2];
         float r = dp(22);
         surface.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
         panel.setBackground(surface);
@@ -87,6 +122,7 @@ final class DeviceSheet extends Dialog {
     private TextView label(String text, int size) {
         TextView view = new TextView(getContext());
         view.setText(text);
+        view.setTextColor(foreground);
         view.setTextSize(size);
         view.setSingleLine();
         view.setEllipsize(TextUtils.TruncateAt.END);
@@ -97,12 +133,18 @@ final class DeviceSheet extends Dialog {
     private static String probe(String url) {
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection)new URL(ServerOrigin.parse(url)+"/api/health").openConnection();
+            String endpoint = ServerOrigin.parse(url)+"/api/health";
+            conn = (HttpURLConnection)new URL(endpoint).openConnection();
+            String cookie = android.webkit.CookieManager.getInstance().getCookie(endpoint);
+            if (cookie != null) conn.setRequestProperty("Cookie",cookie);
             conn.setConnectTimeout(3000);
             conn.setReadTimeout(3500);
             conn.setUseCaches(false);
             conn.setInstanceFollowRedirects(false);
-            if (conn.getResponseCode()!=200) return "无法确认";
+            int code = conn.getResponseCode();
+            if (code == 401) return "需登录";
+            if (code == 403) return "无权限";
+            if (code != 200) return "HTTP "+code;
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
                 StringBuilder body = new StringBuilder();
                 char[] buf = new char[512];
@@ -138,7 +180,7 @@ final class DeviceSheet extends Dialog {
             String name = prefs.getString(PREFIX+url,"");
             info.addView(label(name.isEmpty() ? android.net.Uri.parse(url).getHost() : name,16));
             TextView detail = label(url,13);
-            detail.setAlpha(.68f);
+            detail.setTextColor(muted);
             info.addView(detail);
             info.setOnClickListener(v -> {
                 if (switching) return;
@@ -164,25 +206,25 @@ final class DeviceSheet extends Dialog {
             TextView state = label("检测中",12);
             state.setPadding(0,0,0,0);
             row.addView(state,WRAP_CONTENT,dp(68));
-            java.util.concurrent.ScheduledFuture<?> task = probes.scheduleWithFixedDelay(()->{
-                String result = probe(url);
-                host.runOnUiThread(()->{
-                    if (!isShowing()) return;
-                    state.setText(result);
-                    state.setTextColor("在线".equals(result) ? Color.rgb(24,164,116) : detail.getCurrentTextColor());
-                    state.setAlpha("在线".equals(result) ? 1f : .64f);
-                });
-            },0,15,TimeUnit.SECONDS);
+            if (active) currentStatus = state;
+            if (active && connected != null) setConnected(connected);
+            java.util.concurrent.ScheduledFuture<?> task = active && connected != null ? null :
+                probes.scheduleWithFixedDelay(()->{
+                    String result = probe(url);
+                    host.runOnUiThread(()->{
+                        if (isShowing() && (!active || connected == null)) status(state,result);
+                    });
+                },0,15,TimeUnit.SECONDS);
             TextView action = label(active ? "✓ 当前" : "删除",14);
             if (!active) {
-                action.setTextColor(Color.rgb(222,75,83));
+                action.setTextColor(dark ? 0xfffb7185 : 0xffbe123c);
                 action.setOnClickListener(v -> {
                     if (switching) return;
-                    confirmation = new AlertDialog.Builder(host).setTitle("删除设备？")
+                    confirmation = new AlertDialog.Builder(host, dark ? androidx.appcompat.R.style.Theme_AppCompat_Dialog_Alert : androidx.appcompat.R.style.Theme_AppCompat_Light_Dialog_Alert).setTitle("删除设备？")
                         .setMessage("仅从本机移除连接记录，不删除会话。\n"+url)
                         .setNegativeButton("取消",null).setPositiveButton("删除",(d,i)->{
                             prefs.edit().remove(PREFIX+url).apply();
-                            task.cancel(true);
+                            if (task != null) task.cancel(true);
                             rows.removeView(row);
                         }).show();
                 });

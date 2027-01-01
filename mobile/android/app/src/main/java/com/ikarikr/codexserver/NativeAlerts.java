@@ -33,7 +33,11 @@ public class NativeAlerts extends Worker {
             LiveNotifications.stop(c);
             p.edit().remove("lastSync").remove("result").apply();
             WorkManager.getInstance(c).cancelUniqueWork(WORK);
-            c.getSystemService(NotificationManager.class).cancelAll();
+            NotificationManager manager = c.getSystemService(NotificationManager.class);
+            for (android.service.notification.StatusBarNotification entry : manager.getActiveNotifications()) {
+                if (entry.getTag() == null && (entry.getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) == 0)
+                    manager.cancel(entry.getId());
+            }
             return;
         }
         if (Build.VERSION.SDK_INT >= 26) c.getSystemService(NotificationManager.class)

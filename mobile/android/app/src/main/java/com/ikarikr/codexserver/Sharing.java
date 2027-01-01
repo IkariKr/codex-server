@@ -43,6 +43,7 @@ final class Sharing {
     private ClipData pending;
     private String caption;
     private boolean receiving;
+    private Uri pendingSave;
     private JSONObject exporting;
     private boolean closed;
 
@@ -91,12 +92,23 @@ final class Sharing {
         this.activity = activity;
         this.web = web;
         this.origin = origin;
+        ActivityResultLauncher<String> permission = activity.registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> {
+                if (pendingSave != null && exporting != null && !closed) export(pendingSave);
+                pendingSave = null;
+            });
         save = activity.registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
             Uri uri = result.getData() == null ? null : result.getData().getData();
             if (result.getResultCode() == Activity.RESULT_OK && uri != null && "content".equals(uri.getScheme())
-                    && !(activity.getPackageName() + ".fileprovider").equals(uri.getAuthority()) && exporting != null)
-                export(uri);
-            else exporting = null;
+                    && !(activity.getPackageName() + ".fileprovider").equals(uri.getAuthority()) && exporting != null) {
+                android.content.SharedPreferences prefs = NativeAlerts.prefs(activity);
+                if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("downloadAsked",false)
+                        && activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    prefs.edit().putBoolean("downloadAsked",true).apply();
+                    pendingSave = uri;
+                    permission.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+                } else export(uri);
+            } else exporting = null;
         });
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
         WebViewCompat.addWebMessageListener(web, PORT, Collections.singleton(origin),
@@ -205,10 +217,19 @@ final class Sharing {
         return name.length() > 100 ? name.substring(name.length()-100) : name;
     }
 
-    private static String mime(String name) {
+    static String mime(String name) {
+        if (name.toLowerCase(Locale.ROOT).endsWith(".apk")) return "application/vnd.android.package-archive";
         String ext = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
         String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
         return type == null ? "application/octet-stream" : type;
+    }
+
+    void retry(Intent intent) {
+        if (closed || exporting != null) { toast("请等待当前下载结束"); return; }
+        try {
+            requestExport(new JSONObject().put("action","save").put("name",intent.getStringExtra("name"))
+                .put("threadId",intent.getStringExtra("threadId")).put("path",intent.getStringExtra("path")));
+        } catch (Exception e) { toast("无法重试，请重新选择文件"); }
     }
 
     private void requestExport(JSONObject request) throws Exception {
@@ -241,8 +262,10 @@ final class Sharing {
         worker.execute(() -> {
             HttpURLConnection http = null;
             File temporary = null;
+            DownloadProgress progress = output == null ? null : new DownloadProgress(activity,name,false,request,output);
             try {
                 http = (HttpURLConnection) new URL(endpoint).openConnection();
+                if (progress != null) progress.track(http);
                 http.setInstanceFollowRedirects(false);
                 http.setRequestMethod("POST");
                 http.setConnectTimeout(15000);
@@ -256,7 +279,10 @@ final class Sharing {
                     body.write(new JSONObject().put("threadId", request.getString("threadId"))
                         .put("path", request.getString("path")).toString().getBytes(StandardCharsets.UTF_8));
                 }
-                if (http.getResponseCode() != 200 ||
+                int status = http.getResponseCode();
+                if (status != 200 && progress != null) progress.reason(status == 401 || status == 403
+                    ? "请检查登录状态和访问权限。" : "服务器返回 HTTP "+status);
+                if (status != 200 ||
                     !"attachment".equalsIgnoreCase(http.getHeaderField("Content-Disposition").split(";")[0]))
                     throw new IOException();
                 if (output == null) {
@@ -267,6 +293,8 @@ final class Sharing {
                         if (file.isFile() && file.lastModified() < System.currentTimeMillis() - 86400000L) file.delete();
                     temporary = File.createTempFile("out-", ".tmp", dir);
                 }
+                if (progress != null) progress.checkCancelled();
+                long totalBytes = http.getContentLengthLong();
                 long size = 0;
                 try (InputStream input = http.getInputStream();
                      OutputStream dest = output == null ? new FileOutputStream(temporary)
@@ -276,11 +304,13 @@ final class Sharing {
                     int n;
                     while ((n = input.read(bytes)) != -1) {
                         if (Thread.interrupted()) throw new InterruptedIOException();
+                        if (progress != null) progress.checkCancelled();
                         dest.write(bytes,0,n);
                         size += n;
+                        if (progress != null) progress.progress(size,totalBytes);
                     }
                 }
-                if (http.getContentLengthLong() >= 0 && size != http.getContentLengthLong()) throw new IOException();
+                if (totalBytes >= 0 && size != totalBytes) throw new IOException();
                 if (temporary != null) {
                     Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName()+".fileprovider", temporary, name);
                     activity.runOnUiThread(() -> {
@@ -290,10 +320,16 @@ final class Sharing {
                         share.setClipData(ClipData.newRawUri(name, uri));
                         activity.startActivity(Intent.createChooser(share, "分享文件"));
                     });
-                } else activity.runOnUiThread(() -> toast("已保存 " + name));
+                } else {
+                    progress.seal();
+                    progress.finish(true);
+                    activity.runOnUiThread(() -> toast("已保存 " + name));
+                }
             } catch (Exception e) {
+                if (progress != null) progress.finish(false);
                 if (temporary != null) temporary.delete();
-                activity.runOnUiThread(() -> toast("文件获取失败，请检查登录状态和保存位置"));
+                activity.runOnUiThread(() -> toast(progress != null && progress.cancelled()
+                    ? "已取消下载" : "文件获取失败，请检查登录状态和保存位置"));
             } finally {
                 if (http != null) http.disconnect();
                 activity.runOnUiThread(() -> exporting = null);

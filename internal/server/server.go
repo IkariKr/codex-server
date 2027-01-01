@@ -640,6 +640,9 @@ func (s *Server) dispatchWSRPC(ctx context.Context, req appserver.Envelope, outC
 		call = s.queues.rpc
 	}
 	res, rpcErr, err := call(callCtx, req.Method, req.Params)
+	if rpcErr == nil && err == nil && (req.Method == "thread/read" || req.Method == "thread/resume") {
+		res = withContextUsage(res)
+	}
 	switch req.Method {
 	case "thread/read", "thread/resume", "thread/turns/list", "thread/fork", "turn/start":
 		s.images.observe(res)

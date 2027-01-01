@@ -5,7 +5,7 @@ function model(model: string, displayName: string, efforts: string[]) {
     supportedReasoningEfforts: efforts.map(reasoningEffort => ({ reasoningEffort })) }
 }
 
-async function openApp(page: Page, long = false, multi = false, branch?: () => string, historyGate?: Promise<void>, projects: Array<{name:string;rootPaths:string[]}> = []) {
+async function openApp(page: Page, long = false, multi = false, branch?: () => string, historyGate?: Promise<void>, projects: Array<{name:string;rootPaths:string[]}> = [], savedUsage?:unknown) {
   const models = [
     { ...model('one', 'Model with a very long display name for mobile screens', ['low','medium','high']), isDefault: true },
     { ...model('two', 'Fast model', ['low','medium','high','xhigh']), additionalSpeedTiers:['fast'], serviceTiers:[{id:'priority',name:'Fast'}] },
@@ -66,7 +66,7 @@ async function openApp(page: Page, long = false, multi = false, branch?: () => s
         case 'thread/resume':
         case 'thread/read':
           if (params.threadId === 'other' && historyGate) await historyGate
-          result={thread:params.threadId==='other'?other:thread}; break
+          result={thread:params.threadId==='other'?other:thread,savedUsage}; break
         case 'account/rateLimits/read': reads++; result={rateLimits}; break
         case 'thread/start': {
           started.push(params)
@@ -1072,4 +1072,35 @@ test('dismissed bottom sheets stay hidden until unmount without flashing back', 
   if (ctxMid >= 0) {
     expect(ctxSamples.slice(ctxMid).every((s) => s.opacity <= 0.5 && s.leaving)).toBe(true)
   }
+})
+
+
+test('Android device sheet receives live status and resolved session colors before opening', async ({page}) => {
+  await page.addInitScript(() => {
+    const messages:string[] = [];
+    Object.assign(window, {messages, CodexHosts:{postMessage:(s:string)=>messages.push(s)}});
+  });
+  await openApp(page);
+  await page.getByRole('button',{name:'打开会话列表'}).click();
+  await page.evaluate(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--theme-panel','color-mix(in srgb, black 100%, white)');
+    root.setProperty('--theme-fg','#ffffff');
+    root.setProperty('--theme-muted','#aaaaaa');
+  });
+  await page.locator('aside footer').getByRole('button',{name:/Test-PC/}).click();
+  const messages:string[] = await page.evaluate(()=>(window as any).messages);
+  expect(messages.some(m=>m.startsWith('socket:'))).toBe(true);
+  expect(messages.slice(-2)).toEqual(['colors:0,16777215,11184810','open']);
+});
+
+
+test('restores context on open without sending a turn and accepts live updates', async ({page})=>{
+  const {notify,turns}=await openApp(page,false,false,undefined,undefined,[],{last:{totalTokens:130000},modelContextWindow:260000})
+  await page.locator('[data-composer] button[aria-label^="上下文窗口"]').click()
+  const meter=page.getByRole('dialog',{name:'上下文窗口'}).getByRole('progressbar')
+  await expect(meter).toHaveAttribute('aria-valuenow','50')
+  expect(turns).toEqual([])
+  notify('thread/tokenUsage/updated',{threadId:'test',tokenUsage:{last:{totalTokens:195000},modelContextWindow:260000}})
+  await expect(meter).toHaveAttribute('aria-valuenow','75')
 })

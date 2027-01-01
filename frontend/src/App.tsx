@@ -149,7 +149,7 @@ export function App() {
   const archivedRef = useRef(archivedThreads);
   archivedRef.current = archivedThreads;
   const [historyStatus, setHistoryStatus] = useState<Record<string, 'loading' | 'error'>>({});
-  const historyReads = useRef(new Map<string, { changed: boolean; expanding?: boolean }>());
+  const historyReads = useRef(new Map<string, { changed: boolean; expanding?: boolean; liveUsage?: boolean }>());
   const clientRef = useRef<CodexWSClient | null>(null);
   const activeThreadRef = useRef<string | null>(null);
   activeThreadRef.current = activeThreadId;
@@ -186,21 +186,22 @@ export function App() {
     const limit = expand ? 0 : historyWindow.current.get(threadId) ?? 1;
     if (historyReads.current.get(threadId)?.expanding) return;
     const quiet = !expand && historyWindow.current.has(threadId);
-    const token = { changed: false, expanding: expand };
+    const token = { changed: false, expanding: expand, liveUsage: false };
     let loaded = false;
     try {
       historyReads.current.set(threadId, token);
       if (!quiet) setHistoryStatus(prev => ({ ...prev, [threadId]: 'loading' }));
       // Resume joins the app-server event stream. The Hub is shared by
       // multiple phones, so a tab must never unsubscribe another viewer.
-      const read = () => client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: true });
+      type HistoryResponse = { thread: ThreadSummary; savedUsage?: Parameters<typeof contextUsage>[0] };
+      const read = () => client.rpc<HistoryResponse>('thread/read', { threadId, includeTurns: true });
       const resume = subscribe && !archivedRef.current.some(t => t.id === threadId);
       let cursor: string | null = null;
       const snapshot = async () => {
         const metadata = resume
-          ? await client.rpc<{ thread: ThreadSummary }>('thread/resume',
+          ? await client.rpc<HistoryResponse>('thread/resume',
               { threadId, ...(limit && { excludeTurns: true }) }, 12000)
-          : await client.rpc<{ thread: ThreadSummary }>('thread/read', { threadId, includeTurns: false });
+          : await client.rpc<HistoryResponse>('thread/read', { threadId, includeTurns: false });
         if (!limit) return Array.isArray(metadata.thread.turns) ? metadata : read();
         if (metadata.thread.id !== threadId) throw new Error('Unexpected thread');
         // Older hosts may ignore excludeTurns and already supply the whole thread.
@@ -209,11 +210,13 @@ export function App() {
           'thread/turns/list', { threadId, itemsView: 'full', sortDirection: 'desc', limit });
         if (!Array.isArray(page.data) || page.data.some(turn => !Array.isArray(turn.items))) return read();
         cursor = page.nextCursor ?? null;
-        return { thread: { ...metadata.thread, turns: [...page.data].reverse() } };
+        return { ...metadata, thread: { ...metadata.thread, turns: [...page.data].reverse() } };
       };
       const res = !resume && !limit ? await read() : await snapshot().catch(read);
       if (historyReads.current.get(threadId) !== token || client !== clientRef.current) return;
       if (res?.thread?.id === threadId && Array.isArray(res.thread.turns)) {
+        const saved = contextUsage(res.savedUsage);
+        if (saved && !token.liveUsage) setUsage(prev => ({ ...prev, [threadId]: saved }));
         loaded = true;
         // Legacy hosts have already transferred the entire snapshot.
         const loadedTurns = res.thread.turns;
@@ -499,7 +502,11 @@ export function App() {
 
       if (m === 'thread/tokenUsage/updated' && p.threadId) {
         const value = contextUsage(p.tokenUsage);
-        setUsage(prev => ({ ...prev, [p.threadId]: value }));
+        if (value) {
+          const pending = historyReads.current.get(p.threadId);
+          if (pending) pending.liveUsage = true;
+          setUsage(prev => ({ ...prev, [p.threadId]: value }));
+        }
         return;
       }
 

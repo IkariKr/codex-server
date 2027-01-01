@@ -32,6 +32,8 @@ final class Device {
     private volatile boolean resumed;
     private AlertDialog settings;
     private DeviceSheet devices;
+    private Boolean socketOpen;
+    private int[] sheetColors;
     private String target;
     private JavaScriptReplyProxy page;
 
@@ -74,6 +76,11 @@ final class Device {
                     String data = message.getData();
                     if (data != null && data.startsWith("name:") && data.length() <= 260) {
                         prefs.edit().putString(DeviceSheet.PREFIX + origin, data.substring(5)).apply();
+                    } else if ("socket:open".equals(data) || "socket:closed".equals(data)) {
+                        socketOpen = "socket:open".equals(data);
+                        if (devices != null && devices.isShowing()) devices.setConnected(socketOpen);
+                    } else if (data != null && data.startsWith("colors:")) {
+                        sheetColors = DeviceSheet.parseColors(data.substring(7));
                     } else if ("open".equals(data)) showDevices();
                 });
             WebViewCompat.addWebMessageListener(web,"CodexDevice",Collections.singleton(origin),
@@ -151,7 +158,7 @@ final class Device {
 
     void showDevices() {
         if (locked || !resumed || (devices != null && devices.isShowing())) return;
-        devices = new DeviceSheet(activity, origin);
+        devices = new DeviceSheet(activity, origin, sheetColors, socketOpen);
         devices.show();
     }
 
@@ -205,10 +212,11 @@ final class Device {
             started=true;
             web.loadUrl(origin+"/");
             polling.scheduleWithFixedDelay(()->{ if (resumed) NativeAlerts.poll(activity.getApplicationContext()); },8,8,TimeUnit.SECONDS);
-            if (prefs.getBoolean("updates",true)) Updates.check(activity,false);
+            if (!activity.getIntent().hasExtra("download") && prefs.getBoolean("updates",true)) Updates.check(activity,false);
         }
         if (page != null) refresh();
         Intent intent=activity.getIntent();
+        DownloadProgress.handle(activity,intent,sharing);
         if (intent.hasExtra("target")) {
             target=intent.getStringExtra("target");
             intent.removeExtra("target");
