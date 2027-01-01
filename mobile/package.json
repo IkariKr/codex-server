@@ -1,6 +1,6 @@
 {
   "name": "codex-server-android",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "scripts": {
     "test": "node --test",
     "sync": "cap sync android",

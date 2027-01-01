@@ -22,7 +22,7 @@ public class NativeAlerts extends Worker {
     static void select(Context c,String url) {
         if (!url.equals(origin(c))) {
             enable(c,false);
-            prefs(c).edit().putString("origin",url).remove("cursor").apply();
+            prefs(c).edit().putString("origin",url).remove("live").remove("cursor").apply();
         }
     }
 
@@ -30,6 +30,8 @@ public class NativeAlerts extends Worker {
         SharedPreferences p = prefs(c);
         if (!on) {
             p.edit().putBoolean("notify",false).remove("cursor").apply();
+            LiveNotifications.stop(c);
+            p.edit().remove("lastSync").remove("result").apply();
             WorkManager.getInstance(c).cancelUniqueWork(WORK);
             c.getSystemService(NotificationManager.class).cancelAll();
             return;
@@ -51,40 +53,47 @@ public class NativeAlerts extends Worker {
     }
 
     // The worker and live session share a cursor. Never persist a second copy of login cookies.
-    static synchronized void poll(Context c) {
+    static void poll(Context c) {
+        if (!LiveNotifications.running) fetch(c,null);
+    }
+
+    // Return delay in seconds. A negative value suspends live sync until the next foreground visit.
+    static synchronized int fetch(Context c, LiveNotifications live) {
         SharedPreferences p = prefs(c);
         String url = origin(c);
         if (!p.getBoolean("notify",false) || url.isEmpty() ||
-            !c.getSystemService(NotificationManager.class).areNotificationsEnabled()) return;
+            !c.getSystemService(NotificationManager.class).areNotificationsEnabled()) return -1;
         HttpURLConnection conn = null;
         try {
             String endpoint = url + "/api/native/events";
             long cursor = p.getLong("cursor",-1);
-            conn = (HttpURLConnection)new URL(endpoint + "?preview=1" + (cursor < 0 ? "" : "&after="+cursor)).openConnection();
+            conn = (HttpURLConnection)new URL(endpoint + "?preview=1" + (live == null ? "" : "&wait=1") + (cursor < 0 ? "" : "&after="+cursor)).openConnection();
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(6000);
-            conn.setReadTimeout(8000);
+            conn.setReadTimeout(live == null ? 8000 : 35000);
+            if (live != null && !live.attach(conn)) return -1;
             conn.setUseCaches(false);
             conn.setRequestProperty("Origin",url);
             conn.setRequestProperty("User-Agent",p.getString("agent","Codex Server Android"));
             String cookie = CookieManager.getInstance().getCookie(endpoint);
             if (cookie != null) conn.setRequestProperty("Cookie",cookie);
             int status=conn.getResponseCode();
+            if (!url.equals(origin(c)) || !p.getBoolean("notify",false) || (live != null && live.closed)) return -1;
             if (status!=200) {
                 p.edit().putString("result",status==401 || status==403 ? "登录已失效，请重新登录" : "通知接口返回 HTTP "+status).apply();
-                return;
+                return status==401 || status==403 ? -1 : 0;
             }
             ByteArrayOutputStream data = new ByteArrayOutputStream();
             try (InputStream in = conn.getInputStream()) {
                 byte[] buf = new byte[4096];
                 for (int n; (n=in.read(buf))!=-1;) {
-                    if (data.size()+n>262144) return;
+                    if (data.size()+n>262144) return -1;
                     data.write(buf,0,n);
                 }
             }
             JSONObject response = new JSONObject(data.toString("UTF-8"));
             JSONArray events = response.getJSONArray("events");
-            if (!url.equals(origin(c)) || !p.getBoolean("notify",false)) return;
+            if (!url.equals(origin(c)) || !p.getBoolean("notify",false) || (live != null && live.closed)) return -1;
             for (int i=0;i<events.length();i++) {
                 JSONObject item = events.getJSONObject(i);
                 for (int k=0;k<KEYS.length;k++) {
@@ -92,10 +101,15 @@ public class NativeAlerts extends Worker {
                         post(c,url,item,k);
                 }
             }
-            p.edit().putLong("cursor",response.getLong("cursor")).putString("result","通知接口已连接").apply();
+            p.edit().putLong("cursor",response.getLong("cursor")).putString("result","通知接口已连接")
+                .putLong("lastSync",System.currentTimeMillis()).apply();
+            return response.optBoolean("longPoll") ? 1 : 8;
         } catch (IOException | JSONException | SecurityException ignored) {
+            if (!url.equals(origin(c)) || (live != null && live.closed)) return -1;
             p.edit().putString("result","无法读取通知，请检查网络和服务端版本").apply();
+            return 0;
         } finally {
+            if (live != null) live.attach(null);
             if (conn!=null) conn.disconnect();
         }
     }

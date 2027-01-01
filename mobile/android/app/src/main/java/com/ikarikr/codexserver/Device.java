@@ -28,7 +28,8 @@ final class Device {
     private final ActivityResultLauncher<String> permission;
     private final ScheduledExecutorService polling = Executors.newSingleThreadScheduledExecutor();
     private final BiometricPrompt biometric;
-    private boolean locked, prompting, enabling, started, resumed;
+    private boolean locked, prompting, enabling, started;
+    private volatile boolean resumed;
     private AlertDialog settings;
     private DeviceSheet devices;
     private String target;
@@ -42,6 +43,7 @@ final class Device {
         prefs.edit().putString("agent",web.getSettings().getUserAgentString()).apply();
         sharing=new Sharing(host,web,origin);
         permission=host.registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+            if (!origin.equals(NativeAlerts.origin(host))) return;
             NativeAlerts.enable(host,granted);
             if (!granted) toast("请在系统设置中允许通知");
             else refresh();
@@ -83,7 +85,7 @@ final class Device {
                     }
                     if (locked || !resumed) return;
                     if ("settings".equals(message.getData())) settings();
-                    if ("ready".equals(message.getData())) { deliver(); offerNotifications(); }
+                    if ("ready".equals(message.getData())) { deliver(); offerNotifications(); refresh(); }
                 });
         }
         locked=prefs.getBoolean("lock",false);
@@ -116,7 +118,9 @@ final class Device {
     }
 
     private void refresh() {
-        if (!polling.isShutdown()) polling.execute(()->NativeAlerts.poll(activity.getApplicationContext()));
+        if (resumed && page != null) LiveNotifications.start(activity);
+        if (!prefs.getBoolean("live",false) && !polling.isShutdown())
+            polling.execute(()->NativeAlerts.poll(activity.getApplicationContext()));
     }
 
     private void offerNotifications() {
@@ -124,9 +128,16 @@ final class Device {
             || (settings!=null && settings.isShowing())) return;
         prefs.edit().putBoolean("notifyAsked",true).apply();
         new AlertDialog.Builder(activity).setTitle("开启消息通知？")
-            .setMessage("接收任务完成、失败、待审批和 EVA 新消息。稍后可在 Android 设置中修改。")
+            .setMessage("任务完成、失败、待审批和 EVA 消息都会提醒。实时模式会显示常驻通知并增加耗电，普通模式在后台可能延迟。")
             .setNegativeButton("暂不开启",null)
-            .setPositiveButton("开启",(d,i)->enableNotifications()).show();
+            .setNeutralButton("普通通知",(d,i)->setLive(false))
+            .setPositiveButton("实时通知",(d,i)->setLive(true)).show();
+    }
+
+    private void setLive(boolean on) {
+        prefs.edit().putBoolean("live",on).putBoolean("notifyAsked",true).apply();
+        if (!on) LiveNotifications.stop(activity);
+        if (on || !prefs.getBoolean("notify",false)) enableNotifications();
     }
 
     private void enableNotifications() {
@@ -152,7 +163,13 @@ final class Device {
         for(int i=0;i<4;i++) values[i+1]=prefs.getBoolean(NativeAlerts.KEYS[i],true);
         values[5]=prefs.getBoolean("lock",false);
         values[6]=prefs.getBoolean("updates",true);
-        settings=new AlertDialog.Builder(activity).setTitle("Android 设置")
+        android.widget.Button background = new android.widget.Button(activity);
+        background.setText("后台运行   ›");
+        background.setOnClickListener(v -> {
+            settings.dismiss();
+            settings = BackgroundPanel.show(activity, this::setLive);
+        });
+        settings=new AlertDialog.Builder(activity).setTitle("Android 设置").setView(background)
             .setMultiChoiceItems(items,values,(dialog,index,on)->{
                 if (index==0) {
                     prefs.edit().putBoolean("notifyAsked",true).apply();
@@ -187,9 +204,10 @@ final class Device {
         if (!started) {
             started=true;
             web.loadUrl(origin+"/");
-            polling.scheduleWithFixedDelay(()->NativeAlerts.poll(activity.getApplicationContext()),0,8,TimeUnit.SECONDS);
+            polling.scheduleWithFixedDelay(()->{ if (resumed) NativeAlerts.poll(activity.getApplicationContext()); },8,8,TimeUnit.SECONDS);
             if (prefs.getBoolean("updates",true)) Updates.check(activity,false);
         }
+        if (page != null) refresh();
         Intent intent=activity.getIntent();
         if (intent.hasExtra("target")) {
             target=intent.getStringExtra("target");
