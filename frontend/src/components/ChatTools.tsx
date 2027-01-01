@@ -154,7 +154,10 @@ export function ChatTools(props: ChatToolsProps) {
         delete node.dataset.exiting;
         node.inert = false;
         const sheet = node.querySelector<HTMLElement>('[data-leaving]');
-        sheet?.getAnimations().forEach(animation => animation.cancel());
+        if (sheet) {
+          delete sheet.dataset.leaving;
+          sheet.getAnimations().forEach(animation => animation.cancel());
+        }
       }
       setLeaving(false);
     }

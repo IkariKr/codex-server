@@ -999,3 +999,77 @@ test('mobile drawer and sheet use shared motion and respect reduced motion',asyn
   await page.keyboard.press('Escape')
   await expect(sheet).toHaveCount(0)
 })
+
+test('dismissed bottom sheets stay hidden until unmount without flashing back', async ({ page }) => {
+  const { trigger } = await openApp(page)
+  const watchNoFlicker = (selector: string) =>
+    page.evaluate(async (sel) => {
+      const el = document.querySelector<HTMLElement>(sel)
+      if (!el) throw new Error('missing element ' + sel)
+      const samples: { opacity: number; leaving: boolean }[] = []
+      await new Promise<void>((resolve) => {
+        const step = () => {
+          if (!el.isConnected) { resolve(); return }
+          samples.push({ opacity: parseFloat(getComputedStyle(el).opacity), leaving: el.hasAttribute('data-leaving') })
+          requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      })
+      return samples
+    }, selector)
+
+  // 1. ModelPicker sheet
+  await trigger.click()
+  const modelSheet = page.getByTestId('model-picker-sheet')
+  await expect(modelSheet).toBeVisible()
+  const modelWatch = watchNoFlicker('[data-testid="model-picker-sheet"]')
+  await page.keyboard.press('Escape')
+  const modelSamples = await modelWatch
+  await expect(modelSheet).toHaveCount(0)
+  // Once opacity drops below 0.5 during exit, it must never bounce back up before unmount.
+  const modelMid = modelSamples.findIndex((s) => s.opacity < 0.5)
+  if (modelMid >= 0) {
+    expect(modelSamples.slice(modelMid).every((s) => s.opacity <= 0.5 && s.leaving)).toBe(true)
+  }
+
+  // 2. SettingsSheet (data-release-focus + data-exiting dialog)
+  await page.getByRole('button', { name: '打开会话列表' }).click()
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const prefs = page.getByRole('dialog', { name: '设置' })
+  await expect(prefs).toBeVisible()
+  const prefsWatch = watchNoFlicker('dialog.pref-sheet')
+  await page.keyboard.press('Escape')
+  const prefsSamples = await prefsWatch
+  await expect(prefs).toHaveCount(0)
+  const prefsMid = prefsSamples.findIndex((s) => s.opacity < 0.5)
+  if (prefsMid >= 0) {
+    expect(prefsSamples.slice(prefsMid).every((s) => s.opacity <= 0.5 && s.leaving)).toBe(true)
+  }
+
+  // 3. ChatTools mobile sheet (data-release-focus dialog + child .mp-sheet)
+  await page.getByRole('button', { name: '关闭会话列表' }).click({ position: { x: 380, y: 100 } })
+  await page.getByRole('button', { name: '会话工具', exact: true }).click()
+  const tools = page.getByRole('dialog', { name: '会话工具' })
+  await expect(tools).toBeVisible()
+  const toolsWatch = watchNoFlicker('.mp-sheet.chat-tools')
+  await page.keyboard.press('Escape')
+  const toolsSamples = await toolsWatch
+  await expect(tools).toHaveCount(0)
+  const toolsMid = toolsSamples.findIndex((s) => s.opacity < 0.5)
+  if (toolsMid >= 0) {
+    expect(toolsSamples.slice(toolsMid).every((s) => s.opacity <= 0.5 && s.leaving)).toBe(true)
+  }
+
+  // 4. ContextMeter mobile sheet
+  await page.getByTestId('context-meter-trigger').click()
+  const ctxSheet = page.getByTestId('context-meter-sheet')
+  await expect(ctxSheet).toBeVisible()
+  const ctxWatch = watchNoFlicker('[data-testid="context-meter-sheet"]')
+  await page.keyboard.press('Escape')
+  const ctxSamples = await ctxWatch
+  await expect(ctxSheet).toHaveCount(0)
+  const ctxMid = ctxSamples.findIndex((s) => s.opacity < 0.5)
+  if (ctxMid >= 0) {
+    expect(ctxSamples.slice(ctxMid).every((s) => s.opacity <= 0.5 && s.leaving)).toBe(true)
+  }
+})

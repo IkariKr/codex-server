@@ -98,7 +98,9 @@ function WebDevices({label,online,close}:{label:string;online:boolean;close:()=>
   const [devices,setDevices] = useState(saved);
   const [adding,setAdding] = useState(false);
   const [error,setError] = useState('');
-  useEffect(()=>{ dialog.current?.showModal(); },[]);
+  useEffect(()=>{
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
+  },[adding]);
   function save(next:string[]) {
     try { localStorage.setItem(key,JSON.stringify(next)); }
     catch { setError(t('core.deviceStorage')); return false; }
@@ -115,10 +117,10 @@ function WebDevices({label,online,close}:{label:string;online:boolean;close:()=>
 
   function backToList() {
     if (history.state?.addDevice) history.back();
-    else { setAdding(false); setError(''); }
+    else slideOut(dialog.current, () => { setAdding(false); setError(''); });
   }
 
-  if (adding) return <dialog ref={dialog} className="connection-page" aria-label={t('core.addDevice')}
+  if (adding) return <dialog key="add" ref={dialog} className="connection-page" aria-label={t('core.addDevice')}
     onCancel={e=>{e.preventDefault();backToList();}}>
     <button className="connection-back" aria-label={t('core.back')} onClick={backToList}><ArrowLeft size={22}/></button>
     <main>
@@ -149,7 +151,7 @@ function WebDevices({label,online,close}:{label:string;online:boolean;close:()=>
 
   const dismiss = () => slideOut(dialog.current, close);
   const title = t('core.devices');
-  return <dialog className="device-sheet" ref={dialog} aria-label={title} onCancel={e=>{e.preventDefault(); dismiss();}}
+  return <dialog key="list" className="device-sheet" ref={dialog} aria-label={title} onCancel={e=>{e.preventDefault(); dismiss();}}
     onClick={e=>{if(e.target===e.currentTarget) dismiss();}}>
     <div className="p-4">
       <div className="flex items-center justify-between">
