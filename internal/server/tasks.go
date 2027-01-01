@@ -358,9 +358,42 @@ func (t scheduledTask) sameSettings(v scheduledTask) bool {
 		t.Model == v.Model && t.Effort == v.Effort && slices.Equal(t.Cwds, v.Cwds)
 }
 
+// A tombstone is filtered out of Desktop sync. Skip the pause handshake only
+// when Desktop already has the same local revision and cannot schedule a run.
+func taskAlreadyStopped(ctx context.Context, db *sql.DB, saved scheduledTask, now int64) bool {
+	var status string
+	var updated int64
+	var next *int64
+	var rule sql.NullString
+	err := db.QueryRowContext(ctx, "SELECT status,updated_at,next_run_at,rrule FROM automations WHERE id = ? AND account_id IS NULL", saved.ID).Scan(&status, &updated, &next, &rule)
+	if err != nil || updated != saved.Updated {
+		return false
+	}
+	if status == "PAUSED" {
+		return true
+	}
+	if status != "ACTIVE" || next != nil || !rule.Valid || rule.String != saved.Rule {
+		return false
+	}
+	var expired bool
+	seen := false
+	for _, field := range strings.Split(strings.TrimPrefix(strings.ToUpper(saved.Rule), "RRULE:"), ";") {
+		if value, ok := strings.CutPrefix(field, "UNTIL="); ok {
+			if seen {
+				return false
+			}
+			seen = true
+			deadline, err := time.Parse("20060102T150405Z", value)
+			expired = err == nil && deadline.UnixMilli() < now
+		}
+	}
+	return expired
+}
+
 func changeTask(ctx context.Context, root *os.Root, db *sql.DB, req taskRequest, call taskCall) (string, error) {
 	t := req.Task
 	var old []byte
+	var stopped bool
 	now := time.Now().UnixMilli()
 	if t.ID == "" {
 		if req.Action != "save" {
@@ -374,6 +407,7 @@ func changeTask(ctx context.Context, root *os.Root, db *sql.DB, req taskRequest,
 			return "", changedTask
 		}
 		old = raw
+		stopped = req.Action == "delete" && taskAlreadyStopped(ctx, db, saved, now)
 		if req.Action == "save" && t.sameSettings(saved) {
 			return "", nil
 		}
@@ -394,7 +428,7 @@ func changeTask(ctx context.Context, root *os.Root, db *sql.DB, req taskRequest,
 	case "restart", "resume", "delete":
 		// Desktop filters tombstones out of its sync loop. Confirm the pause
 		// before deleting so a stale scheduler row cannot trigger the task.
-		if req.Action == "delete" || req.Action == "restart" && t.Status == "ACTIVE" {
+		if (req.Action == "delete" && !stopped) || (req.Action == "restart" && t.Status == "ACTIVE") {
 			t.Status = "PAUSED"
 			paused, err := taskDocument(t, old)
 			if err != nil {

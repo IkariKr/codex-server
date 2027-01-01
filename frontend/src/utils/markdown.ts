@@ -58,8 +58,21 @@ const userMarkdown = createParser().use({
   },
 });
 
-export function renderSafeMarkdown(text: string, source: 'user' | 'assistant' = 'assistant'): string {
-  const parser = source === 'user' ? userMarkdown : markdown;
+// DOT has no workspace file viewer or inline quote actions. Preserve pasted markup
+// as text and only make external web links interactive.
+const dotMarkdown = createParser().use({
+  renderer: {
+    html: token => literal(token.raw),
+    image: token => literal(token.raw),
+    link(token) {
+      if (/^https?:\/\//i.test(token.href)) return false;
+      return this.parser.parseInline(token.tokens);
+    },
+  },
+});
+
+export function renderSafeMarkdown(text: string, source: 'user' | 'assistant' | 'dot' = 'assistant'): string {
+  const parser = source === 'user' ? userMarkdown : source === 'dot' ? dotMarkdown : markdown;
   const html = parser.parse(text || '', { async: false });
   return DOMPurify.sanitize(typeof html === 'string' ? html : '', {
     FORBID_ATTR: ['style'],

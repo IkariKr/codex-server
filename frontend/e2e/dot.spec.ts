@@ -657,3 +657,22 @@ test.describe('desktop EVA workspace (>= 1024px)',()=>{
     await expect(page.locator('[data-thread-title]')).toContainText('Second Thread')
   })
 })
+
+test('DOT renders live and historical Markdown inside bubbles without leaking HTML',async({page})=>{
+  const {list,update}=await openChat(page)
+  const text=['## 结果','**检查** `config`','- 第一项','- 第二项','','| 名称 | 状态 |','| --- | --- |','| A | OK |','','```js','const value = 42','```','[文档](https://example.com)','<img src=x onerror=alert(1)>'].join('\n')
+  const bubble=list.locator('article.dot').last()
+  for(const history of [false,true]){
+    update(history,[{Role:'dot',Time:'10:00',Text:text+(history?'\n历史':'')}])
+    await expect(bubble.locator('h2')).toHaveText('结果')
+    await expect(bubble.locator('strong')).toHaveText('检查')
+    await expect(bubble.locator('li')).toHaveCount(2)
+    await expect(bubble.locator('td').last()).toHaveText('OK')
+    await expect(bubble.locator('.md-copy')).toHaveCount(1)
+    await expect(bubble.locator('pre code')).toContainText('const value')
+    await expect(bubble.locator('a')).toHaveAttribute('href',/https:\/\/example.com/)
+    await expect(bubble.locator('img')).toHaveCount(0)
+    if(history) await expect(bubble).toContainText('历史')
+    expect(await list.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+  }
+})

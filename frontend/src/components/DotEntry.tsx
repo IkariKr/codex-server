@@ -1,6 +1,8 @@
 import {usePreferences} from '../preferences'
 import {DotBrowser} from './DotBrowser'
-import {useId,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {renderSafeMarkdown} from '../utils/markdown'
+import {useCodePreview} from '../utils/codeBlock'
+import {memo,useId,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 import {UserRound,ArrowDown,ArrowUp,ChevronRight,EllipsisVertical,Menu,Monitor,PanelRight,Upload,X} from 'lucide-react'
 import {locale,t} from '../i18n'
@@ -10,6 +12,12 @@ import {useDot} from './useDot'
 import {DotAutomations,useDotList} from './DotAutomations'
 import {BubbleFile,readDotResource,transferDotFiles,useDotUploads} from './DotFiles'
 import './dot.css'
+
+const DotMessageBody = memo(function DotMessageBody({text}:{text?:string}){
+ const html=renderSafeMarkdown(text || '', 'dot')
+ const ref=useCodePreview(html)
+ return html ? <div ref={ref} className="prose-codex dot-markdown" dangerouslySetInnerHTML={{__html:html}}/> : null
+})
 
 type Mood='idle'|'thinking'|'happy'
 
@@ -431,15 +439,15 @@ export function DotWorkspace({dot,desktop,standalone=false,close}:DotWorkspacePr
    return <div key={i}>
    {(!prev||Math.abs(mins(m.Time)-mins(prev.Time))>=10)&&<time>{m.Time}</time>}
    {link?.id?reference(link,m.Role==='you'):sent&&echo===i?reference(sent.topic,true):null}
-   <article className={m.Role}>{files?.length?link?.text:m.Text}
+   <article className={m.Role}><DotMessageBody text={files?.length?link?.text:m.Text}/>
      {files?.map((file,index)=><BubbleFile key={JSON.stringify([view.Name,link?.messageId,file.id,index])} owner={view.Name} file={file}/>)}
    </article>
    {m.Read&&!view.History&&<small>{t('dot.read')}</small>}
    </div>
   })}
-  {sent&&echo<0&&!view.History&&!expired&&<div>{reference(sent.topic,true)}<article className="you">{sent.text}</article></div>}
-  {confirmed&&uploadEcho<0&&!view.History&&<article className="you">{confirmed.text}</article>}
-  {d.pending&&<div><article className="you">{d.pending.text}</article>
+  {sent&&echo<0&&!view.History&&!expired&&<div>{reference(sent.topic,true)}<article className="you"><DotMessageBody text={sent.text}/></article></div>}
+  {confirmed&&uploadEcho<0&&!view.History&&<article className="you"><DotMessageBody text={confirmed.text}/></article>}
+  {d.pending&&<div><article className="you"><DotMessageBody text={d.pending.text}/></article>
   {d.pending.failed&&<small>{t('dot.failed')}<button onClick={()=>{edit([d.pending?.text,draft].filter(Boolean).join('\n'));d.restore();field.current?.focus()}}>{t('dot.restore')}</button></small>}</div>}
   {(d.waiting||waitingForUploadReply||awaiting)&&!view?.History&&<article className="dot-pulse" data-testid="dot-waiting" aria-label={t('dot.waiting')}><i/><i/><i/></article>}
   </div></div>

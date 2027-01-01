@@ -679,3 +679,21 @@ html.contrast-enhanced .dot-entry.dot-entry-active {
     border-color: var(--theme-border);
   }
 }
+
+.dot-column > div { min-width: 0; }
+.dot-room .dot-markdown {
+  white-space: normal;
+  max-width: 100%;
+  line-height: 1.55;
+}
+.dot-markdown > :first-child { margin-top: 0; }
+.dot-markdown > :last-child { margin-bottom: 0; }
+.dot-room article:has(.dot-markdown :is(.md-snippet,.md-table-wrap)) { width: 100%; }
+.dot-room article.you .dot-markdown {
+  --md-link: currentColor;
+  --md-inline: currentColor;
+  --md-inline-bg: color-mix(in srgb, currentColor 14%, transparent);
+  --md-quote: currentColor;
+  --md-quote-rule: currentColor;
+}
+.dot-room article.you .dot-markdown :is(.md-snippet,.md-table-wrap) { color: var(--theme-fg); }

@@ -33,7 +33,7 @@ func TestLocalDesktopTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Close()
-	_, err = writer.Exec("CREATE TABLE automations(id TEXT PRIMARY KEY,status TEXT, updated_at INTEGER, next_run_at INTEGER,last_run_at INTEGER, account_id TEXT);CREATE TABLE automation_runs(automation_id TEXT,thread_id TEXT,status TEXT,created_at INTEGER)")
+	_, err = writer.Exec("CREATE TABLE automations(id TEXT PRIMARY KEY,status TEXT, updated_at INTEGER, next_run_at INTEGER,last_run_at INTEGER, account_id TEXT,rrule TEXT);CREATE TABLE automation_runs(automation_id TEXT,thread_id TEXT,status TEXT,created_at INTEGER)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,5 +223,65 @@ func TestTaskEndpointGuards(t *testing.T) {
 		if rec.Code != tc.want {
 			t.Fatalf("%s %s got %d, expected %d", tc.method, tc.origin, rec.Code, tc.want)
 		}
+	}
+}
+
+func TestDeleteStoppedTasksWithoutDesktopRewrite(t *testing.T) {
+	const past = "FREQ=DAILY;BYHOUR=2;BYMINUTE=38;BYSECOND=56;UNTIL=20261227T184356Z"
+	for _, status := range []string{"ACTIVE", "PAUSED"} {
+		t.Run(status, func(t *testing.T) {
+			root, err := os.OpenRoot(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			db, err := sql.Open("sqlite", ":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			ctx := context.Background()
+			task := scheduledTask{ID: "local", Kind: "heartbeat", Target: "threadA", Name: "test", Prompt: "test", Updated: 7, Status: status, Rule: past}
+			if status == "PAUSED" {
+				task.Rule = "RRULE:FREQ=MINUTELY;INTERVAL=10"
+			}
+			raw, err := taskDocument(task, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = replaceTask(root, task.ID, nil, raw); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = db.Exec("CREATE TABLE automations(id TEXT,status TEXT,updated_at INTEGER,next_run_at INTEGER,account_id TEXT,rrule TEXT)"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = db.Exec("INSERT INTO automations VALUES('local',?,7,NULL,NULL,?)", status, task.Rule); err != nil {
+				t.Fatal(err)
+			}
+			if status == "ACTIVE" {
+				if taskAlreadyStopped(ctx, db, task, 1) {
+					t.Fatal("future deadline")
+				}
+				for _, change := range []string{"next_run_at=1", "updated_at=8", "rrule='FREQ=DAILY'", "account_id='other'"} {
+					if _, err = db.Exec("UPDATE automations SET " + change); err != nil {
+						t.Fatal(err)
+					}
+					if taskAlreadyStopped(ctx, db, task, time.Now().UnixMilli()) {
+						t.Fatal(change)
+					}
+					if _, err = db.Exec("UPDATE automations SET next_run_at=NULL,updated_at=7,rrule=?,account_id=NULL", past); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if _, err = changeTask(ctx, root, db, taskRequest{"delete", task}, nil); err != nil {
+				t.Fatal(err)
+			}
+			data, err := root.ReadFile(taskFile(task.ID))
+			var after scheduledTask
+			if err != nil || toml.Unmarshal(data, &after) != nil || after.Status != "DELETED" {
+				t.Fatal("missing tombstone", err)
+			}
+		})
 	}
 }
