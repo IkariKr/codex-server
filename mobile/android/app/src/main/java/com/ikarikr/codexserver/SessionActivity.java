@@ -86,6 +86,9 @@ public class SessionActivity extends AppCompatActivity {
                 } else showError("连接被重定向，请填写最终的服务器地址。");
                 return true;
             }
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                if (!failed && ServerOrigin.matches(origin, url)) view.setVisibility(android.view.View.VISIBLE);
+            }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) showError("请检查网络、服务器地址及证书。");
             }
@@ -116,6 +119,7 @@ public class SessionActivity extends AppCompatActivity {
     private void showError(String text) {
         if (failed || isFinishing() || isDestroyed()) return;
         failed = true;
+        web.setVisibility(android.view.View.INVISIBLE);
         AlertDialog error = new AlertDialog.Builder(this).setTitle("连接失败").setMessage(origin + "\n" + text)
             .setPositiveButton("重试", (dialog, id) -> { failed = false; web.loadUrl(origin + "/"); })
             .setNegativeButton("设置", null)

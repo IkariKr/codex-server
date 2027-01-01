@@ -31,6 +31,7 @@ final class DeviceSheet extends Dialog {
     private final SharedPreferences prefs;
     private final LinearLayout rows;
     private AlertDialog confirmation;
+    private boolean switching;
     private final ScheduledExecutorService probes = Executors.newScheduledThreadPool(4);
 
     DeviceSheet(SessionActivity activity, String origin) {
@@ -140,8 +141,24 @@ final class DeviceSheet extends Dialog {
             detail.setAlpha(.68f);
             info.addView(detail);
             info.setOnClickListener(v -> {
-                dismiss();
-                if (!active) ServerPlugin.connect(host,ServerOrigin.parse(url));
+                if (switching) return;
+                if (active) { dismiss(); return; }
+                String origin = ServerOrigin.parse(url);
+                switching = true;
+                detail.setText("连接中…");
+                probes.execute(() -> {
+                    String error = ConnectionCheck.check(origin, android.webkit.CookieManager.getInstance().getCookie(origin + "/"));
+                    host.runOnUiThread(() -> {
+                        switching = false;
+                        if (!isShowing() || host.isDestroyed() || host.isFinishing()) return;
+                        if (error != null || !getWindow().getDecorView().hasWindowFocus()) {
+                            detail.setText(error != null ? error : url);
+                            return;
+                        }
+                        dismiss();
+                        ServerPlugin.connect(host, origin);
+                    });
+                });
             });
             row.addView(info,new LinearLayout.LayoutParams(0,dp(68),1));
             TextView state = label("检测中",12);
@@ -160,6 +177,7 @@ final class DeviceSheet extends Dialog {
             if (!active) {
                 action.setTextColor(Color.rgb(222,75,83));
                 action.setOnClickListener(v -> {
+                    if (switching) return;
                     confirmation = new AlertDialog.Builder(host).setTitle("删除设备？")
                         .setMessage("仅从本机移除连接记录，不删除会话。\n"+url)
                         .setNegativeButton("取消",null).setPositiveButton("删除",(d,i)->{

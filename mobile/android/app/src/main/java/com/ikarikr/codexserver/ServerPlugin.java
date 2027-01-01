@@ -24,13 +24,22 @@ public class ServerPlugin extends Plugin {
             call.reject("请输入完整的 HTTPS 地址或局域网 HTTP 地址，不含路径、账号或参数。");
             return;
         }
-        getActivity().runOnUiThread(() -> {
-            connect(getActivity(), origin);
-            getActivity().finish();
-            JSObject result = new JSObject();
-            result.put("origin", origin);
-            call.resolve(result);
-        });
+        var host = getActivity();
+        new Thread(() -> {
+            String error = ConnectionCheck.check(origin, android.webkit.CookieManager.getInstance().getCookie(origin + "/"));
+            host.runOnUiThread(() -> {
+                if (host.isDestroyed() || host.isFinishing()) return;
+                if (error != null || !host.hasWindowFocus()) {
+                    call.reject(error != null ? error : "连接已中断，请重试。");
+                    return;
+                }
+                connect(host, origin);
+                host.finish();
+                JSObject result = new JSObject();
+                result.put("origin", origin);
+                call.resolve(result);
+            });
+        }, "server-connect").start();
     }
 
     static void connect(android.app.Activity host, String origin) {

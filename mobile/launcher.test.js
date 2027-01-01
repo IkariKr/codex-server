@@ -17,6 +17,9 @@ test('connect, restore and change server at mobile width', async t => {
       current:async () => ({origin:localStorage.server || '', adding:location.search === '?add'}),
       open:async ({address}) => {
         window.opens.push(address)
+        if (address.includes('offline')) await new Promise((_,reject) => {
+          window.fail = () => reject(Error('无法连接'))
+        })
         if (address.includes('/bad')) throw Error('invalid')
         localStorage.server = new URL(address).origin
         return {origin:localStorage.server}
@@ -40,6 +43,14 @@ test('connect, restore and change server at mobile width', async t => {
   await page.getByRole('heading',{name:'Codex Server'}).waitFor()
   assert.equal(await page.inputValue('input'),'')
   assert.equal(await page.evaluate(() => localStorage.server),'https://example.com')
+  await page.fill('input','https://offline.example.com')
+  await page.click('button')
+  await page.getByText('连接中…').waitFor()
+  await page.evaluate(() => { document.querySelector('form').requestSubmit(); window.fail() })
+  await page.getByText('无法连接').waitFor()
+  assert.equal(await page.inputValue('input'),'https://offline.example.com')
+  assert.equal(await page.evaluate(() => localStorage.server),'https://example.com')
+  assert.equal(await page.evaluate(() => window.opens.length),1)
   await page.fill('input','https://second.example.com')
   await page.click('button')
   await page.waitForFunction(() => localStorage.server === 'https://second.example.com')

@@ -7,7 +7,10 @@ server.current().then(({origin, adding}) => {
 })
 
 async function connect() {
-  form.querySelector('button').disabled = true
+  const button = form.querySelector('button')
+  if (button.disabled) return
+  button.disabled = address.readOnly = true
+  button.textContent = '连接中…'
   error.textContent = ''
   try {
     const result = await server.open({ address: address.value.trim() })
@@ -15,7 +18,8 @@ async function connect() {
   } catch (reason) {
     error.textContent = reason.message || '无法连接，请检查服务器地址。'
   } finally {
-    form.querySelector('button').disabled = false
+    button.disabled = address.readOnly = false
+    button.textContent = '连接'
   }
 }
 form.addEventListener('submit', event => {
