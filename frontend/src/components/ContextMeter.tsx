@@ -1,3 +1,4 @@
+import { slideOut } from './slideOut';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { RefreshCw, X } from 'lucide-react';
@@ -24,7 +25,7 @@ export function ContextMeter({ usage, limits, model }: Props) {
 
   const close = (returnFocus = false) => {
     restoreFocus.current = returnFocus;
-    setOpen(false);
+    slideOut(dialog.current?.querySelector<HTMLElement>('.mp-sheet') ?? null, () => setOpen(false));
   };
 
   useLayoutEffect(() => {
@@ -70,7 +71,7 @@ export function ContextMeter({ usage, limits, model }: Props) {
     if (!open || !node) return;
     if (!node.open) node.showModal();
     const isDesktop = window.matchMedia(DESKTOP_QUERY).matches;
-    const onPopState = () => setOpen(false);
+    const onPopState = () => close();
     let pushed = false;
     if (!isDesktop) {
       history.pushState({ ...history.state, contextSheet: true }, '');

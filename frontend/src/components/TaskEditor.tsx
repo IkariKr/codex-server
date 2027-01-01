@@ -1,3 +1,4 @@
+import { slideOut } from './slideOut';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Clock3, Check, ChevronDown, MessageSquare, Bell, Search, AlertTriangle } from 'lucide-react'
 import { t } from '../i18n'
@@ -170,7 +171,7 @@ export function TaskEditor({ task, threads, models, busy, onChange, onSave, sect
 
   function closeModelPicker() {
     const panel = picker.current
-    if (panel?.open) panel.close()
+    if (panel?.open) slideOut(panel, () => panel.close())
   }
 
   function handlePickerKeyDown(e: ReactKeyboardEvent<HTMLDialogElement>) {

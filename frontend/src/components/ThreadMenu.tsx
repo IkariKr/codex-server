@@ -1,3 +1,4 @@
+import { slideOut } from './slideOut';
 import { t as tr } from '../i18n.ts';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Copy, EllipsisVertical, GitFork, Mail, MailOpen, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
@@ -34,14 +35,14 @@ export function ThreadMenu(p: Props) {
   const [toast,setToast] = useState('');
   const title = (p.thread.name || p.thread.preview || tr('core.unnamed')).replace(/\s+/g,' ').trim();
   const go = (next: Page) => { setError(''); setPage(next); };
-  const close = () => { if (!busy) dialog.current?.close(); };
+  const close = () => { if (!busy) slideOut(dialog.current, () => dialog.current?.close()); };
   async function run(action: () => Promise<void>, success = '') {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
       await action();
-      dialog.current?.close();
+      slideOut(dialog.current, () => dialog.current?.close());
       if (success) {
         setToast(success);
         window.setTimeout(() => setToast(''),1800);
@@ -95,7 +96,7 @@ export function ThreadMenu(p: Props) {
         rows[(index + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].focus();
       }} aria-label={tr('core.actions')} onCancel={e=>{e.preventDefault();back();}}
       onClick={e=>{if(e.target===e.currentTarget)close();}}
-      className={p.desktop ? "thread-menu" : "fixed inset-x-0 top-auto bottom-0 mx-auto mb-0 w-full max-w-lg overflow-hidden rounded-t-3xl border border-slate-800 bg-[#0d131f] text-slate-100 backdrop:bg-black/60 sm:mb-4 sm:rounded-3xl"}>
+      className={p.desktop ? "thread-menu" : "mobile-thread-actions fixed inset-x-0 top-auto bottom-0 mx-auto mb-0 w-full max-w-lg overflow-hidden rounded-t-3xl border border-slate-800 bg-[#0d131f] text-slate-100 backdrop:bg-black/60 sm:mb-4 sm:rounded-3xl"}>
       <div className="max-h-[88dvh] overflow-y-auto overscroll-contain px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <button aria-label={tr('core.close')} className="flex h-8 w-full touch-none items-center justify-center lg:hidden" onClick={close}
           onPointerDown={e=>{touch.current=e.clientY;e.currentTarget.setPointerCapture(e.pointerId);}}

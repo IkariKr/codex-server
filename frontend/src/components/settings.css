@@ -16,7 +16,7 @@
 }
 .pref-sheet[open] {
   display: flex;
-  transition: transform 0.2s ease-out;
+  transition: transform var(--slide-in);
 }
 .pref-sheet::backdrop {
   background: #02061788;
@@ -28,7 +28,7 @@
   border-radius: 10px;
 }
 .pref-body {
-  transition: transform 0.18s ease-out, opacity 0.18s ease-out;
+  transition: transform var(--slide-in), opacity 0.18s ease-out;
 }
 .pref-row {
   display: flex;

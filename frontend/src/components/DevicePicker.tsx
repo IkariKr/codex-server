@@ -1,3 +1,4 @@
+import { slideOut } from './slideOut';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, ChevronsUpDown, Monitor, Plus, Trash2, X } from 'lucide-react';
 import { t } from '../i18n';
@@ -107,7 +108,7 @@ function WebDevices({label,online,close}:{label:string;online:boolean;close:()=>
   }
   useEffect(()=>{
     if (!adding) return;
-    const back = () => { setAdding(false); setError(''); };
+    const back = () => slideOut(dialog.current, () => { setAdding(false); setError(''); });
     window.addEventListener('popstate',back);
     return () => window.removeEventListener('popstate',back);
   },[adding]);
@@ -146,13 +147,14 @@ function WebDevices({label,online,close}:{label:string;online:boolean;close:()=>
     </main>
   </dialog>;
 
+  const dismiss = () => slideOut(dialog.current, close);
   const title = t('core.devices');
-  return <dialog className="device-sheet" ref={dialog} aria-label={title} onCancel={close}
-    onClick={e=>{if(e.target===e.currentTarget) close();}}>
+  return <dialog className="device-sheet" ref={dialog} aria-label={title} onCancel={e=>{e.preventDefault(); dismiss();}}
+    onClick={e=>{if(e.target===e.currentTarget) dismiss();}}>
     <div className="p-4">
       <div className="flex items-center justify-between">
         <h2 className="flex-1 px-2 font-semibold">{title}</h2>
-        <button aria-label={t('core.close')} onClick={close}><X size={18}/></button>
+        <button aria-label={t('core.close')} onClick={dismiss}><X size={18}/></button>
       </div>
       <div className="device-list">
         <div className="my-2 flex items-center gap-3 rounded-xl bg-(--theme-card) p-3">

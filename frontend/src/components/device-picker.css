@@ -23,9 +23,10 @@
   .device-sheet { inset: 0; border-radius: 1rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .device-sheet[open] { animation: device-enter .2s ease-out; }
+  .device-sheet[open] { animation: device-enter var(--slide-in); }
 }
-@keyframes device-enter { from { transform: translateY(40px); opacity: 0; } }
+@keyframes device-enter { from { transform: translateY(var(--device-offset,100%)); opacity: 0; } }
+@media (min-width:1024px) { .device-sheet { --device-offset: 32px; } }
 .connection-page[open] {
   position: fixed;
   inset: 0;

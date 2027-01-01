@@ -638,10 +638,10 @@ html[data-palette='oled'].contrast-enhanced .fv-backdrop .fv-sheet .fv-toast {
 @media (prefers-reduced-motion: no-preference) {
   .fv-sheet,
   .fv-panel {
-    animation: fv-show 0.19s ease-out;
+    animation: fv-show var(--slide-in);
   }
   .fv-menu {
-    animation: fv-menu-show 0.12s ease-out;
+    animation: fv-menu-show 160ms var(--slide-curve);
     transform-origin: top right;
   }
   @keyframes fv-show {

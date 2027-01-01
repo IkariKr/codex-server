@@ -1,0 +1,4 @@
+<translate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@interpolator/slide_curve"
+    android:fromYDelta="100%" android:toYDelta="0%"
+    android:duration="280" />

@@ -2,7 +2,21 @@
 
 /* Non-linear drawer slide-in/out motion (matching agy-server expo-out curve). */
 .sidebar-drawer {
-  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: translate var(--slide-in);
+}
+.sidebar-shade {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.sidebar-shade[data-open=true] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-shade { transition: opacity 180ms ease-out, visibility 0s 180ms; }
+  .sidebar-shade[data-open=true] { transition-delay: 0s; }
 }
 
 @media (min-width: 1024px) {
@@ -11,8 +25,8 @@
     visibility: visible;
     clip-path: inset(0 -6px 0 0);
     transition:
-      width 280ms cubic-bezier(0.16, 1, 0.3, 1),
-      clip-path 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      width var(--slide-in),
+      clip-path var(--slide-in),
       visibility 0s linear 0s;
     will-change: width;
   }
@@ -23,8 +37,8 @@
     visibility: hidden;
     clip-path: inset(0 0 0 0);
     transition:
-      width 280ms cubic-bezier(0.16, 1, 0.3, 1),
-      clip-path 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      width var(--slide-in),
+      clip-path var(--slide-in),
       visibility 0s linear 280ms;
   }
 
@@ -37,7 +51,7 @@
     transform: translateX(0);
     opacity: 1;
     transition:
-      transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform var(--slide-in),
       opacity 200ms ease;
     will-change: transform, opacity;
   }
@@ -50,7 +64,7 @@
   .workspace-brand {
     interpolate-size: allow-keywords;
     width: var(--sidebar-width, 320px);
-    transition: width 280ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: width var(--slide-in);
   }
 
   .workspace-brand[data-collapsed='true'] {
@@ -110,7 +124,7 @@ html.still .workspace-brand {
 
   @media (prefers-reduced-motion: no-preference) {
     .sidebar-thread-row:is(:hover, :focus-within, [data-menu-open='true']) .sidebar-row-actions {
-      animation: sidebar-actions-in 120ms ease-out;
+      animation: sidebar-actions-in 160ms var(--slide-curve);
     }
 
     @keyframes sidebar-actions-in {

@@ -1,0 +1,28 @@
+:root {
+  --slide-curve: cubic-bezier(0.16, 1, 0.3, 1);
+  --slide-in: 280ms var(--slide-curve);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.still) :is(.mobile-thread-actions, .task-sheet)[open] {
+    animation: sheet-rise var(--slide-in);
+  }
+  html:not(.still) .connection-page[open] { animation: page-enter var(--slide-in); }
+  @keyframes sheet-rise { from { transform: translateY(100%); } }
+  @keyframes page-enter { from { transform: translateX(12%); opacity: 0; } }
+}
+.mobile-thread-actions, .fv-sheet, .fv-panel, .device-sheet { --slide-exit: translateY(100%); }
+.connection-page { --slide-exit: translateX(12%); }
+.dot-detail { --slide-exit: translateX(20px); }
+@media (width < 1024px) {
+  .pref-sheet, .mp-sheet, .task-sheet { --slide-exit: translateY(100%); }
+}
+@media (min-width: 1024px) {
+  .device-sheet, .fv-sheet { --slide-exit: translateY(32px); }
+  html:not(.still) .task-sheet[open] { animation: none; }
+}
+[data-leaving] { pointer-events: none; }
+dialog[data-leaving]::backdrop, dialog:has(> [data-leaving])::backdrop {
+  transition: opacity 160ms ease-out;
+  opacity: 0;
+}
+dialog[data-exiting] { display: flex; z-index: 1000; pointer-events: none; }

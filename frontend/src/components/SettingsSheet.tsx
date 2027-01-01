@@ -1,3 +1,4 @@
+import { slideOut } from './slideOut';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Appearance } from './Appearance'
 import { GeneralSettings } from './GeneralSettings'
@@ -141,7 +142,7 @@ export function SettingsSheet({ client, models, usage, selection, close, cwd, th
     if (historyActiveRef.current && history.state?.prefs) {
       history.go(history.state?.child ? -2 : -1)
     } else {
-      closeRef.current()
+      slideOut(dialog.current, () => closeRef.current())
     }
   }
   const dismissRef = useRef(dismiss)
@@ -168,7 +169,7 @@ export function SettingsSheet({ client, models, usage, selection, close, cwd, th
       const state = history.state
       if (!state?.prefs) {
         historyActiveRef.current = false
-        return closeRef.current()
+        return slideOut(dialog.current, () => closeRef.current())
       }
       if (isDesktopRef.current) {
         history.back()
@@ -318,7 +319,7 @@ export function SettingsSheet({ client, models, usage, selection, close, cwd, th
   return (
     <dialog
       ref={dialog}
-      className="pref-sheet"
+      className="pref-sheet" data-release-focus
       aria-label={t('core.settings')}
       onCancel={(e) => {
         e.preventDefault()
@@ -331,7 +332,7 @@ export function SettingsSheet({ client, models, usage, selection, close, cwd, th
       }}
       onClose={() => {
         const node = dialog.current
-        if (node?.isConnected && !node.open) node.showModal()
+        if (node?.isConnected && !node.dataset.exiting && !node.open) node.showModal()
       }}
       onClick={(e) => {
         if (e.target === dialog.current) dismiss()

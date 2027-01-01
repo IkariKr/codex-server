@@ -25,8 +25,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .dot-detail.dot-detail-embedded {
-    animation: dot-detail-in 140ms ease-out;
+  .dot-detail {
+    animation: dot-detail-in var(--slide-in);
   }
   @keyframes dot-detail-in {
     from {

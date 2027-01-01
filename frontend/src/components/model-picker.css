@@ -1,9 +1,9 @@
 .mp-trigger,.mp-row,.mp-fast{display:flex;align-items:center;gap:7px;font-weight:500;min-width:0}
 .mp-trigger{font-size:14px;min-height:36px;white-space:nowrap}
 .mp-trigger svg,.mp-row svg{flex:none}
-.mp-overlay:modal{position:fixed;inset:0;display:flex;align-items:flex-end;justify-content:center;width:100%;height:100dvh;max-width:none;max-height:none;background:transparent;color:#e2e8f0;padding:0;border:none}
+.mp-overlay:is(:modal,[data-exiting]){position:fixed;inset:0;display:flex;align-items:flex-end;justify-content:center;width:100%;height:100dvh;max-width:none;max-height:none;background:transparent;color:#e2e8f0;padding:0;border:none}
 .mp-overlay::backdrop{background:#020617a8}
-.mp-sheet{width:min(100%,520px);display:flex;flex-direction:column;max-height:87dvh;background:#0f172a;border:1px solid #26354a;border-radius:24px 24px 0 0;padding-bottom:env(safe-area-inset-bottom);animation:mp-enter .2s ease-out;overflow:hidden}
+.mp-sheet{width:min(100%,520px);display:flex;flex-direction:column;max-height:87dvh;background:#0f172a;border:1px solid #26354a;border-radius:24px 24px 0 0;padding-bottom:env(safe-area-inset-bottom);animation:mp-enter var(--slide-in);overflow:hidden}
 @keyframes mp-enter{from{transform:translateY(100%)}}
 .mp-sheet header{position:relative;padding:26px 20px 10px;font-weight:600;touch-action:none}
 .mp-sheet header:before{content:'';position:absolute;top:10px;left:calc(50% - 20px);width:40px;height:4px;background:#475569;border-radius:4px}

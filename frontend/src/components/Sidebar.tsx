@@ -730,12 +730,10 @@ export function Sidebar({
 
   return (
     <>
-      {open && (
-        <button type="button" aria-label={tr('core.closeSidebar')}
-          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-xs lg:hidden"
-          onClick={dismissSidebar}
-        />
-      )}
+      <button type="button" aria-label={tr('core.closeSidebar')} data-open={open} inert={!open}
+        className="sidebar-shade fixed inset-0 z-30 bg-black/60 backdrop-blur-xs lg:hidden"
+        onClick={dismissSidebar}
+      />
       <aside id="thread-sidebar"
         data-collapsed={hidden ? 'true' : 'false'}
         inert={hidden ? true : undefined}

@@ -42,7 +42,7 @@ final class DeviceSheet extends Dialog {
         Window window = getWindow();
         window.setGravity(Gravity.BOTTOM);
         window.setBackgroundDrawableResource(android.R.color.transparent);
-        window.setWindowAnimations(android.R.style.Animation_InputMethod);
+        window.setWindowAnimations(R.style.DeviceSheetMotion);
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setDimAmount(.48f);
         if (prefs.getBoolean("lock", false)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);

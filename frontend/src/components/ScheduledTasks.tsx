@@ -1,3 +1,4 @@
+import { slideOut } from './slideOut';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -743,10 +744,10 @@ function TaskSheet({ sheet, change, submit, edit, isDesktop }: {
 
   return <dialog className="task-sheet" data-mode={mode} ref={ref} aria-label={task.name}
     onKeyDown={handleKeyDown}
-    onCancel={e => { e.preventDefault(); change() }}
-    onClick={e => { if (e.target === e.currentTarget) change() }}>
+    onCancel={e => { e.preventDefault(); slideOut(ref.current, () => change()) }}
+    onClick={e => { if (e.target === e.currentTarget) slideOut(ref.current, () => change()) }}>
     <section>
-      <button type="button" aria-label={t('core.close')} className="task-grip" onClick={() => change()}><span/></button>
+      <button type="button" aria-label={t('core.close')} className="task-grip" onClick={() => slideOut(ref.current, () => change())}><span/></button>
       {mode === 'menu' ? <>
         <button type="button" onClick={() => { restoreFocusRef.current = false; edit() }}><Pencil size={19}/>{t('tasks.edit')}</button>
         <button type="button" disabled={desktopOnly} onClick={() => change({ task, mode: 'run', anchor })}><Play size={19}/>{t('tasks.run')}</button>
@@ -757,7 +758,7 @@ function TaskSheet({ sheet, change, submit, edit, isDesktop }: {
         <h2>{task.name}</h2>
         <p className="task-secondary">{t(confirmAction[mode][1])}</p>
         <div className="task-confirm-actions flex gap-2 justify-end">
-          <button ref={cancelBtn} type="button" className="task-confirm-cancel" onClick={() => change()}>{t('core.cancel')}</button>
+          <button ref={cancelBtn} type="button" className="task-confirm-cancel" onClick={() => slideOut(ref.current, () => change())}>{t('core.cancel')}</button>
           <button type="button" className={mode === 'delete' ? 'task-danger task-confirm-danger' : 'task-primary'}
             onClick={() => {
               if (mode === 'delete') restoreFocusRef.current = false

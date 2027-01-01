@@ -1,3 +1,4 @@
+import { slideOut } from './slideOut';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronRight, Gauge, RefreshCw, X, Zap } from 'lucide-react';
@@ -55,6 +56,7 @@ export function ModelPicker({models,selection,onChange,usage}:Props) {
   const [expanded,setExpanded] = useState(false);
   const [showUsage,setShowUsage] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const dismiss = () => slideOut(dialog.current?.querySelector<HTMLElement>('.mp-sheet') ?? null, () => setOpen(false));
   const active = useRef<HTMLDivElement>(null);
   const start = useRef(0);
   const current = models.find(m=>m.model===selection.model);
@@ -84,7 +86,7 @@ export function ModelPicker({models,selection,onChange,usage}:Props) {
     const node = dialog.current;
     if (!open || !node) return;
     node.showModal();
-    const back = () => setOpen(false);
+    const back = () => dismiss();
     history.pushState({...history.state, modelSheet:true},'');
     window.addEventListener('popstate',back);
     return ()=>{
@@ -106,15 +108,15 @@ export function ModelPicker({models,selection,onChange,usage}:Props) {
       <span>{label(selection.effort)}</span><ChevronDown size={15}/>
     </button>}
     {open && createPortal(<dialog ref={dialog} className="mp-overlay mp-picker" aria-label={t('input.model')}
-      onCancel={e=>{e.preventDefault();setOpen(false)}}
-      onClick={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
+      onCancel={e=>{e.preventDefault();dismiss()}}
+      onClick={e=>{if(e.target===e.currentTarget)dismiss()}}>
       <section className="mp-sheet" data-testid="model-picker-sheet">
         <header onPointerDown={e=>{start.current=e.clientY;if(e.target===e.currentTarget)e.currentTarget.setPointerCapture(e.pointerId)}}
-          onPointerUp={e=>{if(e.clientY-start.current>45)setOpen(false)}}>
+          onPointerUp={e=>{if(e.clientY-start.current>45)dismiss()}}>
           {t('input.model')}
           {desktop ? <button aria-label={t('picker.refreshUsage')} title={t('picker.refreshUsage')}
             onClick={()=>{setShowUsage(true);usage.refresh()}}><RefreshCw size={13}/></button> :
-          <button aria-label={t('core.close')} onClick={()=>setOpen(false)}><X size={20}/></button>}
+          <button aria-label={t('core.close')} onClick={()=>dismiss()}><X size={20}/></button>}
         </header>
         <div className="mp-list">
           {models.map(m=>{

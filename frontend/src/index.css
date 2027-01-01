@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./components/motion.css";
 
 .composer-field {
   field-sizing: content;

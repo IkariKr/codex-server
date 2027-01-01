@@ -1,3 +1,4 @@
+import { slideOut } from './slideOut';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUp, Check, Circle, CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react'
 import { locale, t } from '../i18n'
@@ -103,7 +104,7 @@ export function DotDetail({id,name,back,onSent,onSendingChange,embedded=false}:P
 
   return <section className={'dot-detail'+(embedded?' dot-detail-embedded':'')} aria-label={t('dot.detail')}>
     <nav>
-      <button aria-label={t('core.back')} onClick={back} disabled={sending}><ArrowLeft size={embedded?17:21}/></button>
+      <button aria-label={t('core.back')} onClick={e=>slideOut(e.currentTarget.closest<HTMLElement>('.dot-detail'),back)} disabled={sending}><ArrowLeft size={embedded?17:21}/></button>
       <span className="truncate text-center font-semibold">{topic?.emoji||'📋'} {(compact||embedded)&&topic?.title}</span>
       <button aria-label={t('dot.detailRefresh')} disabled={loading||sending} onClick={()=>{setDetail(undefined);setError('');refresh(x=>x+1)}}><RefreshCw size={embedded?16:18}/></button>
     </nav>

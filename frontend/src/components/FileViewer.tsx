@@ -1,3 +1,4 @@
+import { slideOut } from './slideOut';
 import { hasAndroidFiles, exportAndroidFile } from '../androidShare';
 import { t } from '../i18n.ts';
 import {
@@ -132,7 +133,13 @@ function highlighted(doc: Doc) {
   return undefined;
 }
 
-export function FileViewer({ threadId, initial, onClose }: Props) {
+export function FileViewer({ threadId, initial, onClose: finishClose }: Props) {
+  const sheet = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  function dismissPanel() {
+    slideOut(panel.current, () => hideOverlays());
+  }
+  const onClose = () => slideOut(sheet.current, finishClose);
   const desktop = useDesktop();
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [current, setCurrent] = useState('');
@@ -570,7 +577,7 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <section role="dialog" aria-label={t('files.viewer')} aria-modal="true" className="fv-sheet">
+      <section role="dialog" aria-label={t('files.viewer')} aria-modal="true" className="fv-sheet" ref={sheet}>
         <Grip close={onClose} />
         <div className="fv-tabs">
           <div className="fv-strip">
@@ -824,18 +831,12 @@ export function FileViewer({ threadId, initial, onClose }: Props) {
             className="fv-cover"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
-                setMenuOpen(false);
-                setOutlineOpen(false);
+                dismissPanel();
               }
             }}
           >
-            <div className="fv-panel">
-              <Grip
-                close={() => {
-                  setMenuOpen(false);
-                  setOutlineOpen(false);
-                }}
-              />
+            <div className="fv-panel" ref={panel}>
+              <Grip close={dismissPanel}/>
               {mobilePanel === 'menu' && renderMenuItems(false)}
               {mobilePanel === 'outline' &&
                 (headings.length ? (

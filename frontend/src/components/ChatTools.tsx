@@ -1,3 +1,4 @@
+import { slideOut } from './slideOut';
 import { quoteJumpEvent } from './quoteJump';
 import { QuoteInk, insertQuote } from './QuoteInk';
 import type { QuoteAction } from './SelectionActions';
@@ -132,10 +133,12 @@ export function ChatTools(props: ChatToolsProps) {
     field.current?.focus({ preventScroll: true });
     if (await side.send(side.draft.trim())) setSequence(n => n + 1);
   };
+  const [leaving,setLeaving] = useState(false);
   const closePanel = (restoreFocus = false) => {
-    setDeleting(null);
-    setQuote('');
-    side.select(null);
+    if (!desktop && !leaving) {
+      setLeaving(true);
+      slideOut(dialog.current?.querySelector<HTMLElement>('.mp-sheet') ?? null, () => setLeaving(false));
+    }
     onOpenChange(false);
     if (restoreFocus && desktop) {
       triggerRef.current?.focus({ preventScroll: true });
@@ -144,13 +147,24 @@ export function ChatTools(props: ChatToolsProps) {
 
   const wasOpen = useRef(open);
   useLayoutEffect(() => {
-    if (wasOpen.current && !open) {
+    if (open && leaving) {
+      // A rapid reopen must not inherit the previous sheet's inert state.
+      const node = dialog.current;
+      if (node) {
+        delete node.dataset.exiting;
+        node.inert = false;
+        const sheet = node.querySelector<HTMLElement>('[data-leaving]');
+        sheet?.getAnimations().forEach(animation => animation.cancel());
+      }
+      setLeaving(false);
+    }
+    if (wasOpen.current && ((!open && !leaving) || (open && leaving))) {
       setDeleting(null);
       setQuote('');
       side.select(null);
     }
-    wasOpen.current = open;
-  }, [open]);
+    wasOpen.current = open || leaving;
+  }, [open, leaving]);
 
   // Mobile bottom sheet closes on quote jump so the user sees the highlighted source;
   // desktop side-by-side keeps the panel open for simultaneous comparison.
@@ -276,7 +290,7 @@ export function ChatTools(props: ChatToolsProps) {
     back();
   };
 
-  if (desktop ? desktopPhase === 'closed' : !open) return null;
+  if (desktop ? desktopPhase === 'closed' : !open && !leaving) return null;
 
   const body = <>
     {side.error && <div role="alert" className="flex max-h-24 items-center gap-2 overflow-auto px-4 py-2 text-sm text-rose-300">
@@ -446,7 +460,7 @@ export function ChatTools(props: ChatToolsProps) {
   }
 
   return createPortal(
-    <dialog ref={dialog} aria-label={t('input.tools')} className="mp-overlay overflow-clip"
+    <dialog ref={dialog} aria-label={t('input.tools')} className="mp-overlay overflow-clip" data-release-focus
       onCancel={e => { if (e.target === e.currentTarget) { e.preventDefault(); back(); } }}
       onClick={e => { if (e.target === e.currentTarget) closePanel(); }}>
       <section className="mp-sheet chat-tools">
